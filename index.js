@@ -632,13 +632,17 @@
     const currentEntries = await readCurrentEntries(mode, targetName);
     const info = inspectScheme(snap, currentEntries);
     const tagText = { added: '新增', modified: '已改', deleted: '已删' };
+    // 右上角：两个数都只算方案自己存的条目；旁边 +N（预设新加、方案里没有）/ −N（方案里有、预设已删）
+    const nAdded = info.offList.filter((x) => x.change === 'added').length;
+    const nDeleted = [...info.onList, ...info.offList].filter((x) => x.change === 'deleted').length;
+    const schemeTotal = info.onList.length + info.offList.length - nAdded;
 
     openSubPopup(bd, (box, closeSub) => {
       box.classList.add('st-bs-sd-card');
       box.innerHTML = `
         <div class="st-bs-sd-header">
           <div class="st-bs-sd-title"></div>
-          <span class="st-bs-sd-counter">${info.validOn} / ${info.totalCurrent}</span>
+          <span class="st-bs-sd-counter">${info.onList.length} / ${schemeTotal}${nAdded ? ` <span class="st-bs-sd-diff-add">+${nAdded}</span>` : ''}${nDeleted ? ` <span class="st-bs-sd-diff-del">−${nDeleted}</span>` : ''}</span>
         </div>
         <div class="st-bs-sd-split" data-split>
           <div class="st-bs-sd-pane" data-pane="on">
@@ -668,6 +672,68 @@
 
       box.querySelector('.st-bs-sd-title').textContent = schemeName;
 
+      /* ===== 点条目名看内容：在同一个弹窗里切过去，返回时列表、比例、滚动位置原样不动 ===== */
+      const mainWrap = document.createElement('div');
+      mainWrap.className = 'st-bs-sd-wrap';
+      while (box.firstChild) mainWrap.appendChild(box.firstChild);
+      box.appendChild(mainWrap);
+      const curById = new Map(currentEntries.map((e) => [e.id, e]));
+      const showItemPreview = (it, isOn) => {
+        const boxes = Array.from(mainWrap.querySelectorAll('.st-bs-sd-box'));
+        const keep = { card: box.scrollTop, boxes: boxes.map((b) => b.scrollTop) };
+        mainWrap.classList.add('is-hidden');
+        const cur = curById.get(it.id);
+        const pv = document.createElement('div');
+        pv.className = 'st-bs-sd-wrap';
+        pv.innerHTML = `
+          <div class="st-bs-sd-header">
+            <div class="st-bs-sd-title"></div>
+            <div class="st-bs-pv-head-r">
+              ${it.change ? `<span class="st-bs-sd-badge">${tagText[it.change] || '变动'}</span>` : ''}
+              <button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button>
+              <button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距"><i class="fa-solid fa-gear"></i></button>
+            </div>
+          </div>
+          <div class="st-bs-sd-prev-meta">
+            <div class="st-bs-sd-prev-where">
+              <div data-where="book"></div>
+              ${mode === 'preset' ? '<div data-where="group"></div>' : ''}
+            </div>
+          </div>
+          <div class="st-bs-preview-box st-bs-preview-content st-bs-sd-prev-content"></div>
+          <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-prev-back>返回</button></div>`;
+        // 标题：没开的条目加删除线
+        const titleEl = pv.querySelector('.st-bs-sd-title');
+        titleEl.textContent = it.name;
+        titleEl.classList.toggle('is-off', !isOn);
+        // 第二行：在哪个预设 / 世界书（不带「」）；预设再标出所在的 BaiBai 分组
+        const bookEl = pv.querySelector('[data-where="book"]');
+        bookEl.textContent = targetName;
+        const groupEl = pv.querySelector('[data-where="group"]');
+        if (groupEl) {
+          const gName = it.change === 'deleted' ? '' : getGroupNameOf(it.id);
+          groupEl.textContent = it.change === 'deleted' ? '（已删除，不知道原来的分组）' : (gName ? `「${gName}」` : '未分组');
+        }
+        const content = pv.querySelector('.st-bs-preview-content');
+        if (it.change === 'deleted' || !cur) content.innerHTML = '<span style="opacity:.6">（这个条目已经删掉了，看不到内容）</span>';
+        else if (!cur.content) content.innerHTML = '<span style="opacity:.6">（空）</span>';
+        else content.textContent = cur.content;
+        // 齿轮：点开在分组下面出现 字号 / 行间距，再点收回
+        mountPvSettings(pv.querySelector('.st-bs-pv-gear'), pv.querySelector('.st-bs-sd-prev-meta'), content);
+        mountPvTranslate(pv.querySelector('.st-bs-pv-tr'), content, it.change === 'deleted' || !cur ? '' : cur.content);
+        pv.querySelector('[data-prev-back]').onclick = () => {
+          pv.remove();
+          mainWrap.classList.remove('is-hidden');
+          box.scrollTop = keep.card;
+          boxes.forEach((b, i) => { b.scrollTop = keep.boxes[i]; });
+        };
+        box.appendChild(pv);
+        box.scrollTop = 0;
+        // 开头是「（【这类符号时，往左挪掉符号自带的空白，让它和条目名首字对齐
+        hangOpenPunct(bookEl);
+        if (groupEl) hangOpenPunct(groupEl);
+      };
+
       const fillBox = (el, items, cls) => {
         if (!items.length) {
           el.innerHTML = '<div class="st-bs-sd-empty">（无）</div>';
@@ -686,6 +752,8 @@
             badge.textContent = tagText[it.change] || '变动';
             row.appendChild(badge);
           }
+          row.title = '点一下看内容';
+          row.addEventListener('click', () => showItemPreview(it, cls === 'is-on'));
           el.appendChild(row);
         });
       };
@@ -901,9 +969,36 @@
     return s.chatBindings[mode];
   }
 
+  // 现在还存在的角色卡头像；角色列表还没加载时返回 null（这时不判失效，免得误清）
+  function liveAvatars() {
+    const chars = getCtx().characters;
+    if (!Array.isArray(chars) || !chars.length) return null;
+    return new Set(chars.map((c) => c?.avatar).filter(Boolean));
+  }
+
+  // 只数角色卡还在的绑定（改名前留下的、角色卡已删除的不算）
   function countSchemeBindings(mode, targetName, schemeName) {
-    const all = getChatBindings(mode);
-    return Object.values(all).filter((b) => b && b.targetName === targetName && b.schemeName === schemeName).length;
+    const all = getChatBindings(mode), live = liveAvatars();
+    return Object.values(all).filter((b) => b && b.targetName === targetName && b.schemeName === schemeName && (!live || live.has(b.charAvatar))).length;
+  }
+
+  // 角色卡改名：酒馆会把头像文件换成新名字，聊天文件名不变 → 绑定跟着搬到新头像下
+  function migrateChatBindings(oldAvatar, newAvatar) {
+    if (!oldAvatar || !newAvatar || oldAvatar === newAvatar) return;
+    let n = 0;
+    ['preset', 'world'].forEach((mode) => {
+      const map = getChatBindings(mode);
+      Object.keys(map).forEach((k) => {
+        const b = map[k];
+        if (!b || b.charAvatar !== oldAvatar) return;
+        const chatName = b.chatName || k.slice(k.indexOf('::') + 2);
+        const nk = makeChatKey(newAvatar, chatName);
+        delete map[k];
+        if (!map[nk]) map[nk] = { ...b, charAvatar: newAvatar, chatName };
+        n++;
+      });
+    });
+    if (n) saveRecords();
   }
 
   function getCurrentActiveChatInfo() {
@@ -1010,6 +1105,9 @@
           return onlyThisScheme ? (b.targetName === targetName && b.schemeName === schemeName) : true;
         }).length;
 
+        const live = liveAvatars();
+        const stale = live ? Object.entries(bindings).filter(([, b]) => b && b.targetName === targetName && b.schemeName === schemeName && !live.has(b.charAvatar)) : [];
+
         const isCurBound = Boolean(curChat && bindings[curChat.chatKey]
           && bindings[curChat.chatKey].targetName === targetName
           && bindings[curChat.chatKey].schemeName === schemeName);
@@ -1017,6 +1115,10 @@
         box.innerHTML = `
           <div class="st-bs-modal-title">绑定聊天窗口 · ${escapeHtml(schemeName)}</div>
           <div class="st-bs-modal-desc">点角色卡进入它的聊天窗口，选择后打开该窗口即自动切到此方案。</div>
+          ${stale.length ? `<div class="st-bs-bind-cur">
+            <span class="st-bs-bind-cur-text">失效的绑定 ${stale.length} 个（角色卡已改名或删除）</span>
+            <button type="button" class="st-bs-bind-cur-btn" data-bind-stale>清除</button>
+          </div>` : ''}
           ${curChat ? `<div class="st-bs-bind-cur">
             <span class="st-bs-bind-cur-text">当前：${escapeHtml(curChat.charName)} · ${escapeHtml(curChat.chatName)}</span>
             <button type="button" class="st-bs-bind-cur-btn${isCurBound ? ' bound' : ''}" data-bind-cur>${isCurBound ? '已绑定' : '绑定当前'}</button>
@@ -1094,6 +1196,12 @@
         box.querySelector('[data-bind-cur]')?.addEventListener('click', () => {
           if (!curChat) return;
           toggleChatBinding(mode, targetName, schemeName, curChat);
+          drawChars();
+        });
+        box.querySelector('[data-bind-stale]')?.addEventListener('click', () => {
+          stale.forEach(([k]) => { delete bindings[k]; });
+          saveRecords();
+          notify('info', `已清除 ${stale.length} 个失效的绑定：${stale.map(([, b]) => b.chatName).join('、')}`);
           drawChars();
         });
         box.querySelector('[data-sub="done"]').onclick = finish;
@@ -1477,11 +1585,31 @@
     return removed;
   }
 
+  // 世界书批量模式：点折叠卡片头部那一行的空白处 = 点勾选框（标题框、开关、下拉框、数字框、按钮都不算；展开的内容区不算）
+  const WI_BLANK_SKIP = 'input, textarea, select, option, button, a, .killSwitch, .inline-drawer-toggle, .drag-handle, .menu_button, .st-bs-cb-wrap, [contenteditable="true"]';
+  function bindWorldBlankSelect(list) {
+    if (!list || list.dataset.stBsBlank) return;
+    list.dataset.stBsBlank = '1';
+    list.addEventListener('click', (e) => {
+      if (!state.world.bulk) return;
+      const t = e.target;
+      if (!(t instanceof Element) || t.closest(WI_BLANK_SKIP)) return;
+      const header = t.closest('.inline-drawer-header');
+      const entry = header?.closest('.world_entry[uid]');
+      if (!entry || !list.contains(entry) || header.closest('.inline-drawer-content')) return;
+      const cb = entry.querySelector('.inline-drawer-header .st-bs-cb');
+      if (!cb) return;
+      cb.checked = !cb.checked;
+      cb.dispatchEvent(new Event('change'));
+    });
+  }
+
   function injectCheckboxes(mode) {
     const list = document.querySelector(mode === 'preset' ? '#completion_prompt_manager_list' : '#world_popup_entries_list');
     if (!list) return;
     const active = state[mode].bulk;
     list.classList.toggle('st-bs-bulk-active', active);
+    if (mode === 'world') bindWorldBlankSelect(list);
     if (!active) {
       list.querySelectorAll('.st-bs-cb-wrap').forEach((n) => n.remove());
       list.querySelectorAll('.st-bs-item-checked').forEach((n) => n.classList.remove('st-bs-item-checked'));
@@ -1572,7 +1700,7 @@
       else if (act === 'off') bulkToggle(mode, false);
       else if (act === 'range') onRangeBtn();
       else if (act === 'scheme') showSaveSchemeModal(mode, false);
-      else if (act === 'archive') { if (mode === 'preset') archiveSelected(); }
+      else if (act === 'archive') { if (mode === 'preset') archiveSelected(); else archiveWorldSelected(); }
       else if (act === 'export') bulkExport(mode);
       else if (act === 'del') bulkDelete(mode);
       else if (act === 'exit') setBulkMode(mode, false);
@@ -1602,7 +1730,6 @@
     dock.querySelector('.st-bs-dock-count').textContent = String(st.selected.size);
     dock.querySelector('.st-bs-dock-sub').textContent = allSel ? '清空' : '全选';
     dock.querySelector('.st-bs-dock-range').classList.toggle('active', st.rangeMode);
-    dock.querySelector('.st-bs-dock-archive').style.display = activeMode === 'preset' ? '' : 'none';
     dock.classList.toggle('folded', state.dockFolded);
     dock.querySelector('.st-bs-dock-ball-count').textContent = String(st.selected.size);
   }
@@ -2073,7 +2200,7 @@
           <i class="fa-solid fa-chevron-down" style="font-size:11px;opacity:0.7;"></i>
         </button>
         <button type="button" class="st-bs-mini-btn" data-bar-act="save" title="存为方案"><i class="fa-solid fa-bookmark"></i></button>
-        ${mode === 'preset' ? '<button type="button" class="st-bs-mini-btn" data-bar-act="records" title="记录表 / 从旧预设融合"><i class="fa-solid fa-box-archive"></i></button>' : ''}
+        <button type="button" class="st-bs-mini-btn" data-bar-act="records" title="${mode === 'preset' ? '记录表 / 从旧预设融合' : '世界书记录表'}"><i class="fa-solid fa-box-archive"></i></button>
       </div>
       <button type="button" class="st-bs-mini-btn st-bs-bulk-toggle" data-mode="${mode}" data-bar-act="bulk">
         <i class="fa-solid fa-list-check"></i><span>批量编辑</span>
@@ -2089,7 +2216,7 @@
     });
     bar.querySelector('[data-bar-act="records"]')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      showRecordsModal();
+      showRecordsModal(mode === 'world' ? 'world' : 'manage');
     });
     bar.querySelector('[data-bar-act="bulk"]').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2119,6 +2246,7 @@
   const RECORDS_FILE_TYPE = 'st-bulk-scheme-helper-records';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
+  const recContent = (r) => String((r?.entry ? r.entry.content : r?.prompt?.content) ?? '');
   const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /* MERGE-CORE-START —— 纯数据逻辑，不碰页面，方便单独测试 */
@@ -2291,11 +2419,21 @@
 
   /* MERGE-CORE-END */
 
-  /* ---------- 记录表存取 ---------- */
-  function getRecords() {
+  /* ---------- 记录表存取（预设 / 世界书各一份，互不相干） ---------- */
+  // 当前打开的是哪一份记录表：打开记录表时设置；预设专用的功能一律显式传 'preset'
+  let recKind = 'preset';
+  // 预设记录表沿用原来的位置；世界书记录表单独放在 worldRec 里
+  function recBucket(kind = recKind) {
     const s = getRawStore();
-    if (!s.records || typeof s.records !== 'object') s.records = {};
-    return s.records;
+    if (kind !== 'world') return s;
+    if (!s.worldRec || typeof s.worldRec !== 'object') s.worldRec = {};
+    return s.worldRec;
+  }
+
+  function getRecords(kind = recKind) {
+    const b = recBucket(kind);
+    if (!b.records || typeof b.records !== 'object') b.records = {};
+    return b.records;
   }
 
   function saveRecords() {
@@ -2303,8 +2441,8 @@
     if (typeof fn === 'function') fn();
   }
 
-  function getOrderedRecordNames() {
-    const s = getRawStore(), all = getRecords();
+  function getOrderedRecordNames(kind = recKind) {
+    const s = recBucket(kind), all = getRecords(kind);
     const saved = Array.isArray(s.recordOrder) ? s.recordOrder.filter((n) => hasOwn(all, n)) : [];
     const seen = new Set(saved);
     const extras = Object.values(all)
@@ -2314,13 +2452,13 @@
     return [...extras, ...saved];
   }
 
-  function getOrderedRecords() {
-    const all = getRecords();
-    return getOrderedRecordNames().map((n) => all[n]).filter(Boolean);
+  function getOrderedRecords(kind = recKind) {
+    const all = getRecords(kind);
+    return getOrderedRecordNames(kind).map((n) => all[n]).filter(Boolean);
   }
 
-  function setRecordOrder(names) {
-    const s = getRawStore(), all = getRecords();
+  function setRecordOrder(names, kind = recKind) {
+    const s = recBucket(kind), all = getRecords(kind);
     s.recordOrder = Array.from(new Set((names || []).filter((n) => hasOwn(all, n))));
     saveRecords();
   }
@@ -2341,9 +2479,9 @@
     return gid ? (g.groups || []).find((x) => x.id === gid)?.name || '' : '';
   }
 
-  function makeRecord(p, kind, order) {
+  function makeRecord(p, kind, order, promptsSrc = null) {
     const pm = getPM();
-    const byId = new Map((pm?.serviceSettings?.prompts || []).map((x) => [x.identifier, x]));
+    const byId = new Map((promptsSrc || pm?.serviceSettings?.prompts || []).map((x) => [x.identifier, x]));
     const idx = order.findIndex((o) => o.identifier === p.identifier);
     const prompt = structuredClone(p);
     delete prompt.identifier;
@@ -2372,7 +2510,7 @@
     if (!ids.length) return notify('warning', '请先勾选要存底的条目');
     const pm = getPM(), order = getPresetOrder();
     if (!pm || !Array.isArray(order)) return notify('error', '无法读取当前预设条目');
-    const records = getRecords();
+    const records = getRecords('preset');
     let saved = 0, overwritten = 0, skipped = 0;
     ids.forEach((id) => {
       const p = pm.getPromptById?.(id);
@@ -2405,8 +2543,9 @@
       const kept = pick.filter((m) => (members || []).includes(m));
       if (kept.length) recordSchemes[sn] = kept;
     });
-    downloadJson(`开关方案助手-记录表-${pick.length}条-${new Date().toISOString().slice(0, 10)}.json`, {
-      type: RECORDS_FILE_TYPE,
+    const isWorld = recKind === 'world';
+    downloadJson(`${isWorld ? '世界书记录表' : '开关方案助手-记录表'}-${pick.length}条-${new Date().toISOString().slice(0, 10)}.json`, {
+      type: isWorld ? WORLD_RECORDS_FILE_TYPE : RECORDS_FILE_TYPE,
       version: 1,
       records,
       recordSchemes,
@@ -2428,11 +2567,22 @@
       if (!file) return;
       try {
         const data = JSON.parse(await file.text());
-        if (data?.type !== RECORDS_FILE_TYPE || typeof data.records !== 'object') throw new Error('not a record file');
+        const isWorld = recKind === 'world';
+        const wantType = isWorld ? WORLD_RECORDS_FILE_TYPE : RECORDS_FILE_TYPE;
+        const otherType = isWorld ? RECORDS_FILE_TYPE : WORLD_RECORDS_FILE_TYPE;
+        if (data?.type === otherType) {
+          return notify('error', isWorld ? '这是预设的记录表文件，不能导入世界书记录表' : '这是世界书的记录表文件，不能导入预设记录表');
+        }
+        if (data?.type !== wantType || !data.records || typeof data.records !== 'object') throw new Error('not a record file');
+        const okShape = (r) => Boolean(r?.name) && (isWorld
+          ? (r.entry && typeof r.entry === 'object' && !r.prompt)
+          : (r.prompt && typeof r.prompt === 'object' && !r.entry));
+        const bad = Object.values(data.records).filter((r) => !okShape(r)).length;
+        if (bad) return notify('error', `文件里有 ${bad} 条记录格式不对，已取消导入，没有做任何改动`);
         const records = getRecords();
         let added = 0, overwritten = 0;
         Object.values(data.records).forEach((r) => {
-          if (!r?.name || !r.prompt) return;
+          if (!okShape(r)) return;
           if (hasOwn(records, r.name)) overwritten++; else added++;
           records[r.name] = r;
         });
@@ -2442,7 +2592,7 @@
           const inSet = new Set(incomingOrder);
           const rest = (typeof getOrderedRecordNames === 'function' ? getOrderedRecordNames() : Object.keys(records))
             .filter((n) => !inSet.has(n));
-          getRawStore().recordOrder = [...incomingOrder, ...rest];
+          recBucket().recordOrder = [...incomingOrder, ...rest];
         }
         let schemeN = 0;
         if (data.recordSchemes && typeof data.recordSchemes === 'object') {
@@ -2600,6 +2750,7 @@
   }
 
   function recordMetaText(r) {
+    if (r.entry) return [worldLightText(r.entry), '存底·手动', r.sourceBook ? `来自「${r.sourceBook}」` : ''].filter(Boolean).join(' · ');
     const parts = [r.kind === 'auto' ? '新增·自动' : '存底·手动'];
     if (r.sourcePreset) parts.push(`来自「${r.sourcePreset}」`);
     if (r.groupName) parts.push(`分组：${r.groupName}`);
@@ -2614,7 +2765,7 @@
 
   /* ---------- 记录表窗口（管理模式：方案栏 📦；插入模式：➕） ---------- */
   const newUi = () => ({ selected: new Set(), query: '', searchOpen: false, rangeMode: false, rangeAnchor: null });
-  const recUi = newUi(), insUi = newUi();
+  const recUi = newUi(), insUi = newUi(), worldUi = newUi();
   const resetUi = (ui) => { ui.selected.clear(); ui.query = ''; ui.searchOpen = false; ui.rangeMode = false; ui.rangeAnchor = null; };
   const resetRecUi = () => resetUi(recUi);
   // 闭眼：半弧 + 睫毛（和输入密码时的「隐藏」图标同款）
@@ -2661,7 +2812,7 @@
     return escapeHtml(src.replace(/\s+/g, ' ').trim().slice(0, 160)) || '<span style="opacity:.6">（空）</span>';
   }
 
-  const sourceMetaText = (r) => [r.sourcePreset ? `来自「${r.sourcePreset}」` : '', r.groupName ? `分组：${r.groupName}` : ''].filter(Boolean).join(' · ');
+  const sourceMetaText = (r) => (r.entry ? worldInfoText(r) : [r.sourcePreset ? `来自「${r.sourcePreset}」` : '', r.groupName ? `分组：${r.groupName}` : ''].filter(Boolean).join(' · '));
 
   // 一张记录卡片（管理模式：名字/类型/来源 + 🗑 ⤢；插入模式：名字/来源 + 两行预览 + ⤢，已存在的变灰不可选）
   function buildRecordCard(r, { mode, ui, q, exists, draggable = false, onToggle, onView, onDelete }) {
@@ -2670,8 +2821,8 @@
     row.dataset.dragKey = r.name;
     const nameHit = q && r.name.toLowerCase().includes(q.toLowerCase());
     let extra = '';
-    if (mode === 'insert') extra = `<div class="st-bs-record-preview">${previewHtml(r.prompt?.content, q)}</div>`;
-    else if (q && !nameHit) { const sn = contentSnippet(r.prompt?.content, q); if (sn) extra = `<div class="st-bs-record-snippet">${sn}</div>`; }
+    if (mode === 'insert') extra = `<div class="st-bs-record-preview">${previewHtml(recContent(r), q)}</div>`;
+    else if (q && !nameHit) { const sn = contentSnippet(recContent(r), q); if (sn) extra = `<div class="st-bs-record-snippet">${sn}</div>`; }
     const meta = mode === 'insert' ? sourceMetaText(r) + (exists ? '（当前预设里已有）' : '') : recordMetaText(r);
     row.innerHTML = `
       ${draggable ? '<span class="st-bs-drag-handle" title="按住拖动排序"><i class="fa-solid fa-bars"></i></span>' : ''}
@@ -2690,9 +2841,45 @@
     return row;
   }
 
+  /* ---------- 记录卡片的长名字：最多两行；放不下时第一行占满，第二行「…」接名字结尾 ---------- */
+  function fitRecordNames(root, q = '') {
+    const run = () => {
+      const ql = String(q || '').toLowerCase();
+      root.querySelectorAll('.st-bs-record-name').forEach((el) => {
+        if (!el.isConnected) return;
+        if (el.dataset.stBsFull == null) el.dataset.stBsFull = el.textContent;
+        const full = el.dataset.stBsFull;
+        if (el.classList.contains('is-cut')) return;
+        if (ql && full.toLowerCase().includes(ql)) return; // 名字里有搜索词：完整显示，方便看高亮
+        const W = el.clientWidth;
+        const cs = getComputedStyle(el);
+        const lineH = parseFloat(cs.lineHeight);
+        if (!W || !Number.isFinite(lineH) || el.offsetHeight <= lineH * 2 + 2) return;
+        const ctx = (fitRecordNames.ctx ||= document.createElement('canvas').getContext('2d'));
+        ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const fits = (s) => ctx.measureText(s).width <= W - 2;
+        const chars = Array.from(full);
+        let lo = 0, hi = chars.length;
+        while (lo < hi) { const m = (lo + hi + 1) >> 1; if (fits(chars.slice(0, m).join(''))) lo = m; else hi = m - 1; }
+        const head = lo;
+        lo = 0; hi = chars.length - head;
+        while (lo < hi) { const m = (lo + hi + 1) >> 1; if (fits(`…${chars.slice(chars.length - m).join('').trimStart()}`)) lo = m; else hi = m - 1; }
+        if (!head || !lo) return;
+        const l1 = document.createElement('span'), l2 = document.createElement('span');
+        l1.textContent = chars.slice(0, head).join('');
+        l2.textContent = `…${chars.slice(chars.length - lo).join('').trimStart()}`;
+        el.replaceChildren(l1, l2);
+        el.classList.add('is-cut');
+        el.title = full;
+      });
+    };
+    run();
+    requestAnimationFrame(run); // 弹窗刚打开时还没排版，下一帧再量一次
+  }
+
   /* ---------- 记录表分组（自建分组，手动归类） ---------- */
-  function getRecordGroupStore() {
-    const s = getRawStore();
+  function getRecordGroupStore(kind = recKind) {
+    const s = recBucket(kind);
     if (!s.recordGroups || typeof s.recordGroups !== 'object') s.recordGroups = {};
     const rg = s.recordGroups;
     if (!Array.isArray(rg.list)) rg.list = [];
@@ -2802,8 +2989,10 @@
   }
 
   function showRecordsModal(mode = 'manage', targetId = null) {
-    const ui = mode === 'insert' ? insUi : recUi;
-    const manage = mode === 'manage';
+    const world = mode === 'world';
+    recKind = world ? 'world' : 'preset';
+    const ui = mode === 'insert' ? insUi : (world ? worldUi : recUi);
+    const manage = mode !== 'insert';
     ui.searchFold ||= new Set();
     if (!ui.query) ui.searchFold.clear();
     const target = mode === 'insert' ? getPM()?.getPromptById?.(targetId) : null;
@@ -2812,8 +3001,8 @@
       <div class="st-bs-modal-title"></div>
       <div class="st-bs-modal-desc"></div>
       ${manage ? `<div class="st-bs-rec-actions">
-        <button type="button" class="st-bs-btn st-bs-btn-primary" data-act="place"><i class="fa-solid fa-arrow-right-to-bracket"></i> 放进当前预设</button>
-        <button type="button" class="st-bs-btn" data-act="merge"><i class="fa-solid fa-code-merge"></i> 版本升级融合</button>
+        <button type="button" class="st-bs-btn st-bs-btn-primary" data-act="place"><i class="fa-solid fa-arrow-right-to-bracket"></i> ${world ? '放进当前世界书' : '放进当前预设'}</button>
+        ${world ? '' : '<button type="button" class="st-bs-btn" data-act="merge"><i class="fa-solid fa-code-merge"></i> 版本升级融合</button>'}
       </div>` : ''}
       <div class="st-bs-rec-toolbar">
         <button type="button" class="st-bs-sel-btn" data-act="sel">已选 <b data-role="selcount">0</b> 条 <i class="fa-solid fa-list"></i></button>
@@ -2839,7 +3028,7 @@
       </div>`;
     card.querySelector('.st-bs-modal-desc').textContent = mode === 'insert'
       ? `选中的条目会插到「${normName(target?.name) || '该条目'}」下方。灰色表示当前预设里已经有了。`
-      : '所有预设共用。重装前记得导出备份。';
+      : (world ? '所有世界书共用，和预设的记录表分开。重装前记得导出备份。' : '所有预设共用。重装前记得导出备份。');
 
     const list = card.querySelector('.st-bs-record-list');
     const input = card.querySelector('.st-bs-search-input');
@@ -2940,8 +3129,8 @@
       });
     }
 
-    const makeCard = (r, q) => buildRecordCard(r, {
-      mode, ui, q, exists: isExisting(r), draggable: !q,
+    const makeCard = (r, q, still = false) => buildRecordCard(r, {
+      mode, ui, q, exists: isExisting(r), draggable: !q && !still,
       onToggle: (row) => {
         if (ui.rangeMode) {
           ui.selected.add(r.name);
@@ -3061,9 +3250,11 @@
     };
 
     // 🗑：删除记录，或把分组里的条目移回「未分组」
-    const showDeletePopup = () => {
+    const showDeletePopup = (only = null) => {
       pruneSelection();
-      const pick = getOrderedRecordNames().filter((n) => ui.selected.has(n));
+      const pick = Array.isArray(only)
+        ? getOrderedRecordNames().filter((n) => only.includes(n))
+        : getOrderedRecordNames().filter((n) => ui.selected.has(n));
       if (!pick.length) return notify('warning', '请先选中要删除的记录');
       const inGroup = pick.filter((n) => groupIdOf(n));
       const gName = new Map(getRecordGroupList().map((g) => [g.id, g.name]));
@@ -3100,7 +3291,7 @@
         box.querySelector('[data-sub="yes"]').onclick = () => {
           const all = getRecords(), rg = getRecordGroupStore();
           pick.forEach((n) => { delete all[n]; delete rg.of[n]; ui.selected.delete(n); });
-          const s = getRawStore();
+          const s = recBucket();
           if (Array.isArray(s.recordOrder)) {
             const delSet = new Set(pick);
             s.recordOrder = s.recordOrder.filter((n) => !delSet.has(n));
@@ -3148,13 +3339,18 @@
     const renderList = () => {
       pruneRecordGroups();
       const all = getOrderedRecords();
-      card.querySelector('.st-bs-modal-title').textContent = mode === 'insert' ? `从记录表插入（${all.length}）` : `记录表（${all.length}）`;
+      card.querySelector('.st-bs-modal-title').textContent = mode === 'insert' ? `从记录表插入（${all.length}）` : `${world ? '世界书记录表' : '记录表'}（${all.length}）`;
       const q = ui.query.trim(), ql = q.toLowerCase();
-      const shown = q ? all.filter((r) => r.name.toLowerCase().includes(ql) || String(r.prompt?.content || '').toLowerCase().includes(ql)) : all;
+      const shown = q ? all.filter((r) => r.name.toLowerCase().includes(ql) || recContent(r).toLowerCase().includes(ql)) : all;
       const groups = getRecordGroupList();
       const byGroup = new Map(groups.map((g) => [g.id, []]));
       const loose = [];
-      shown.forEach((r) => { const gid = groupIdOf(r.name); (gid && byGroup.has(gid) ? byGroup.get(gid) : loose).push(r); });
+      const gone = []; // 自动存底、没分组、条目已从来源预设删掉的，放到最底下
+      shown.forEach((r) => {
+        const gid = groupIdOf(r.name);
+        if (gid && byGroup.has(gid)) byGroup.get(gid).push(r);
+        else (r.kind === 'auto' && r.gone ? gone : loose).push(r);
+      });
 
       const expandedSel = [], looseSel = [];
       let headers = 0;
@@ -3204,7 +3400,7 @@
       if (loose.length) {
         const block = document.createElement('div');
         block.className = 'st-bs-rg-none';
-        if (headers) block.innerHTML = `<div class="st-bs-rg-none-head">未分组（${loose.length}）</div>`;
+        if (headers || gone.length) block.innerHTML = `<div class="st-bs-rg-none-head">未分组（${loose.length}）</div>`;
         const body = document.createElement('div');
         body.className = 'st-bs-rg-none-body';
         loose.forEach((r) => {
@@ -3216,9 +3412,25 @@
         list.appendChild(block);
       }
 
+      if (gone.length) {
+        const block = document.createElement('div');
+        block.className = 'st-bs-rg-none st-bs-rg-gone';
+        block.innerHTML = `<div class="st-bs-rg-none-head st-bs-rg-gone-head"><span>预设里已删除（${gone.length}）</span>${manage ? '<button type="button" class="st-bs-rg-gone-del">全部删除</button>' : ''}</div>`;
+        const body = document.createElement('div');
+        body.className = 'st-bs-rg-none-body';
+        gone.forEach((r) => {
+          body.appendChild(makeCard(r, q, true));
+          if (!isExisting(r)) looseSel.push(r.name);
+        });
+        block.appendChild(body);
+        block.querySelector('.st-bs-rg-gone-del')?.addEventListener('click', () => showDeletePopup(gone.map((r) => r.name)));
+        list.appendChild(block);
+      }
+
       if (q && !shown.length) list.innerHTML = '<div class="st-bs-record-empty">没有找到匹配的条目。</div>';
       else if (!all.length) list.insertAdjacentHTML('beforeend', '<div class="st-bs-record-empty">还没有记录。在批量编辑里勾选条目，点悬浮条上的「存底」即可记录。</div>');
 
+      fitRecordNames(list, q);
       shownNames = [...expandedSel, ...looseSel];
       targetNames = expandedSel.length ? expandedSel : looseSel;
       renderCount();
@@ -3244,8 +3456,8 @@
     card.querySelector('[data-act="sel"]').onclick = () => showSelectedPopup();
 
     if (manage) {
-      card.querySelector('[data-act="merge"]').onclick = () => showMergePicker();
-      card.querySelector('[data-act="place"]').onclick = () => placeSelectedIntoCurrent();
+      card.querySelector('[data-act="merge"]')?.addEventListener('click', () => showMergePicker());
+      card.querySelector('[data-act="place"]').onclick = () => (world ? placeRecordsIntoWorld() : placeSelectedIntoCurrent());
       card.querySelector('[data-act="export"]').onclick = () => exportRecords(Array.from(ui.selected));
       card.querySelector('[data-act="import"]').onclick = () => importRecords(() => reopen());
       card.querySelector('[data-act="close"]').onclick = () => { resetUi(ui); closeModal(); };
@@ -3271,10 +3483,227 @@
     bd.classList.add('open');
   }
 
+  /* ---------- 内容预览的字号 / 行间距（齿轮菜单）：几个预览共用同一份设置，在哪调都一样 ---------- */
+  const PV_TEXT = {
+    fs: { key: 'previewFs', label: '字号', min: 11, max: 22, step: 1, def: 13, digits: 0 },
+    lh: { key: 'previewLh', label: '行间距', min: 1, max: 2.5, step: 0.1, def: 1.5, digits: 2 },
+  };
+
+  function getPvText(k) {
+    const o = PV_TEXT[k], v = Number(getRawStore().ui?.[o.key]);
+    return Number.isFinite(v) && v > 0 ? Math.min(o.max, Math.max(o.min, v)) : o.def;
+  }
+
+  function applyPvText(el) {
+    el.style.fontSize = `${getPvText('fs')}px`;
+    el.style.lineHeight = String(getPvText('lh'));
+  }
+
+  // gear：齿轮按钮；anchor：菜单出现在它下面；content：要调的内容框
+  function mountPvSettings(gear, anchor, content) {
+    const panel = document.createElement('div');
+    panel.className = 'st-bs-pv-set';
+    panel.innerHTML = Object.entries(PV_TEXT).map(([k, o]) => `
+      <div class="st-bs-pv-row" data-k="${k}">
+        <span class="st-bs-pv-name">${o.label}</span>
+        <input type="range" class="st-bs-pv-range" min="${o.min}" max="${o.max}" step="${o.step}">
+        <input type="text" class="st-bs-pv-num" inputmode="decimal" enterkeyhint="done" autocomplete="off">
+      </div>`).join('');
+    anchor.after(panel);
+    panel.querySelectorAll('.st-bs-pv-row').forEach((row) => {
+      const k = row.dataset.k, o = PV_TEXT[k];
+      const range = row.querySelector('.st-bs-pv-range'), num = row.querySelector('.st-bs-pv-num');
+      const fmt = (v) => String(Number(v.toFixed(o.digits)));
+      const show = () => { const v = getPvText(k); range.value = String(v); num.value = fmt(v); };
+      const save = (v) => {
+        const s = getRawStore();
+        s.ui ||= {};
+        s.ui[o.key] = Number(Math.min(o.max, Math.max(o.min, v)).toFixed(o.digits));
+        saveRecords();
+        applyPvText(content);
+      };
+      const typed = () => {
+        const t = num.value.trim().replace(/[,，。]/g, '.');
+        return t === '' ? NaN : Number(t);
+      };
+      range.addEventListener('input', () => { save(Number(range.value)); num.value = fmt(getPvText(k)); });
+      // 边打边生效（在范围内才生效）；打完收起键盘时超出范围的自动拉回最近的值
+      num.addEventListener('input', () => {
+        const v = typed();
+        if (Number.isFinite(v) && v >= o.min && v <= o.max) { save(v); range.value = String(getPvText(k)); }
+      });
+      num.addEventListener('change', () => { const v = typed(); if (Number.isFinite(v)) save(v); show(); });
+      num.addEventListener('keydown', (e) => { if (e.key === 'Enter') num.blur(); });
+      show();
+    });
+    gear.addEventListener('click', () => {
+      const open = panel.classList.toggle('is-open');
+      gear.classList.toggle('active', open);
+    });
+    applyPvText(content);
+  }
+
+  // 开头是「（【这类全角符号时，符号左边自带一块空白；往左挪掉这块空白，让它的笔画和上面的字对齐
+  function hangOpenPunct(el) {
+    el.style.marginLeft = '';
+    const ch = (el.textContent || '').charAt(0);
+    if (!/[「『（【〔〖《〈“‘]/.test(ch)) return;
+    try {
+      const cs = getComputedStyle(el);
+      const ctx = (hangOpenPunct.ctx ||= document.createElement('canvas').getContext('2d'));
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const inkLeft = -ctx.measureText(ch).actualBoundingBoxLeft;
+      if (Number.isFinite(inkLeft) && inkLeft > 0) el.style.marginLeft = `${-inkLeft}px`;
+    } catch { /* 量不出来就不挪 */ }
+  }
+
+  /* ---------- 内容预览的「文A」英译中：只翻英文，中文原样；只改显示，不写回预设 / 世界书 ---------- */
+  const PV_TR_CACHE = new Map();
+  const PV_TR_LIMIT = { google: 4500, lingva: 4500, libre: 4500, deepl: 4500, deeplx: 1400, bing: 900 };
+  const PV_HAN = /[\u3400-\u9fff\uf900-\ufaff]/;
+  const PV_KEEP = /\{\{[\s\S]*?\}\}|<[^<>\n]*>|https?:\/\/\S+|`[^`\n]*`/g; // 宏、标签、网址、代码不翻
+  const PV_RUN = /[A-Za-z][A-Za-z0-9'’-]*(?:[ \t,.:;!?()/&+"]+[A-Za-z0-9][A-Za-z0-9'’-]*)*/g;
+
+  // 用 SillyTavern「翻译」扩展里选的服务；不支持的服务改用 Google
+  async function pvTranslateRequest(text) {
+    const set = getCtx().extensionSettings?.translate || {};
+    const provider = hasOwn(PV_TR_LIMIT, set.provider) ? set.provider : 'google';
+    const ctx = getCtx();
+    const res = await fetch(`/api/translate/${provider}`, {
+      method: 'POST',
+      headers: typeof ctx.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' },
+      body: JSON.stringify(provider === 'deepl' ? { text, lang: 'zh-CN', endpoint: set.deepl_endpoint || 'free' } : { text, lang: 'zh-CN' }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.text()).replace(/\r\n/g, '\n');
+  }
+
+  async function pvTranslateSegs(segs) {
+    const set = getCtx().extensionSettings?.translate || {};
+    const limit = PV_TR_LIMIT[set.provider] || PV_TR_LIMIT.google;
+    const one = async (s) => {
+      if (s.length <= limit) return (await pvTranslateRequest(s)).trim();
+      const parts = (s.match(/[^.!?;]+(?:[.!?;]+|$)\s*/g) || [s]).map((x) => x.trim()).filter(Boolean);
+      let out = '', buf = '';
+      for (const p of parts) {
+        if (buf && buf.length + p.length + 1 > limit) { out += (await pvTranslateRequest(buf)).trim(); buf = ''; }
+        buf = buf ? `${buf} ${p}` : p;
+      }
+      if (buf) out += (await pvTranslateRequest(buf)).trim();
+      return out;
+    };
+    const out = new Array(segs.length);
+    let batch = [], size = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      const idx = batch;
+      batch = []; size = 0;
+      const lines = (await pvTranslateRequest(idx.map((i) => segs[i]).join('\n'))).split('\n');
+      if (lines.length === idx.length) idx.forEach((i, n) => { out[i] = lines[n].trim(); });
+      else for (const i of idx) out[i] = await one(segs[i]); // 行数对不上就逐条翻
+    };
+    for (let i = 0; i < segs.length; i++) {
+      if (segs[i].length > limit) { await flush(); out[i] = await one(segs[i]); continue; }
+      if (size + segs[i].length + 1 > limit) await flush();
+      batch.push(i);
+      size += segs[i].length + 1;
+    }
+    await flush();
+    return out;
+  }
+
+  // 拆出要翻的英文片段：segs 是要翻的，plan 记着怎么拼回去
+  function pvTranslatePlan(text) {
+    const segs = [];
+    const plan = text.split('\n').map((line) => {
+      const parts = [];
+      if (!/[A-Za-z]/.test(line)) return [line];
+      const hanLine = PV_HAN.test(line);
+      const addText = (piece) => {
+        if (!/[A-Za-z]/.test(piece)) { parts.push(piece); return; }
+        if (!hanLine) { // 整行英文：整句翻，保留上下文
+          const m = piece.match(/^(\s*)([\s\S]*?)(\s*)$/);
+          parts.push(m[1], { i: segs.push(m[2]) - 1 }, m[3]);
+          return;
+        }
+        let p = 0; // 中英混在一行：只挑英文片段翻，太短的缩写（POV、AI）不翻
+        for (const r of piece.matchAll(PV_RUN)) {
+          const run = r[0], words = run.match(/[A-Za-z]{2,}/g) || [];
+          if (!(words.length >= 2 || (words.length === 1 && run.length >= 4 && run !== run.toUpperCase()))) continue;
+          parts.push(piece.slice(p, r.index), { i: segs.push(run) - 1, mixed: true });
+          p = r.index + run.length;
+        }
+        parts.push(piece.slice(p));
+      };
+      let last = 0;
+      for (const k of line.matchAll(PV_KEEP)) {
+        addText(line.slice(last, k.index));
+        parts.push(k[0]);
+        last = k.index + k[0].length;
+      }
+      addText(line.slice(last));
+      return parts;
+    });
+    return { segs, plan };
+  }
+
+  async function pvTranslateMixed(text) {
+    if (PV_TR_CACHE.has(text)) return PV_TR_CACHE.get(text);
+    const { segs, plan } = pvTranslatePlan(text);
+    if (!segs.length) return text;
+    const tr = await pvTranslateSegs(segs);
+    const result = plan.map((parts) => {
+      const strs = parts.map((x) => (typeof x === 'string' ? x : tr[x.i] || segs[x.i]));
+      // 混合行里译成中文的片段，去掉它和两边中文之间多出来的空格
+      parts.forEach((x, n) => {
+        if (typeof x === 'string' || !x.mixed) return;
+        const t = strs[n];
+        if (n > 0 && PV_HAN.test(t.charAt(0)) && / $/.test(strs[n - 1]) && PV_HAN.test(strs[n - 1].slice(-2, -1))) strs[n - 1] = strs[n - 1].slice(0, -1);
+        if (n < strs.length - 1 && PV_HAN.test(t.slice(-1)) && /^ /.test(strs[n + 1]) && PV_HAN.test(strs[n + 1].charAt(1))) strs[n + 1] = strs[n + 1].slice(1);
+      });
+      return strs.join('');
+    }).join('\n');
+    PV_TR_CACHE.set(text, result);
+    return result;
+  }
+
+  // btn：「文A」按钮；content：内容框；raw：原文。没有要翻的英文就不显示按钮
+  function mountPvTranslate(btn, content, raw) {
+    if (!btn) return;
+    const text = String(raw || '');
+    if (!pvTranslatePlan(text).segs.length) { btn.remove(); return; }
+    let on = false, busy = false, origHtml = '';
+    btn.addEventListener('click', async () => {
+      if (busy) return;
+      if (on) {
+        content.innerHTML = origHtml;
+        on = false;
+        btn.classList.remove('is-on');
+        return;
+      }
+      busy = true;
+      btn.classList.add('is-busy');
+      try {
+        const out = await pvTranslateMixed(text);
+        if (!btn.isConnected) return;
+        origHtml = content.innerHTML;
+        content.textContent = out;
+        on = true;
+        btn.classList.add('is-on');
+      } catch (err) {
+        console.warn('[批量编辑与开关方案助手] 翻译失败', err);
+      } finally {
+        busy = false;
+        btn.classList.remove('is-busy');
+      }
+    });
+  }
+
   // 预览：① 上一条名字 ② 可滚动内容 ③ 下一条名字
   function showRecordPreview(name, q = '', back = () => showRecordsModal()) {
     const r = getRecords()[name];
     if (!r) return back();
+    if (r.entry) return showWorldRecordPreview(r, q, back);
     const p = r.prompt || {};
     const posText = Number(p.injection_position) === 1 ? `聊天中 · 深度 ${p.injection_depth ?? 4} · 顺序 ${p.injection_order ?? 100}` : '相对位置';
     const nbText = (nb, legacy) => nb?.name ? `${nb.rainbow ? `${nb.name} 🌈` : nb.name}${nb.occ > 1 ? `（第 ${nb.occ} 个同名）` : ''}` : (legacy || '（没有记录，重新存底后会有）');
@@ -3284,7 +3713,7 @@
       <div class="st-bs-modal-desc"></div>
       <div class="st-bs-preview-label">上一条</div>
       <div class="st-bs-preview-box st-bs-preview-nb"></div>
-      <div class="st-bs-preview-label">内容</div>
+      <div class="st-bs-pv-labelrow"><div class="st-bs-preview-label">内容</div><div class="st-bs-pv-tools"><button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button><button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距"><i class="fa-solid fa-gear"></i></button></div></div>
       <div class="st-bs-preview-box st-bs-preview-content"></div>
       <div class="st-bs-preview-label">下一条</div>
       <div class="st-bs-preview-box st-bs-preview-nb"></div>
@@ -3296,6 +3725,8 @@
     nbs[1].textContent = nbText(r.next, '');
     const box = card.querySelector('.st-bs-preview-content');
     box.innerHTML = markHtml(p.content || '', q) || '<span style="opacity:.6">（空）</span>';
+    mountPvSettings(card.querySelector('.st-bs-pv-gear'), card.querySelector('.st-bs-pv-labelrow'), box);
+    mountPvTranslate(card.querySelector('.st-bs-pv-tr'), box, p.content || '');
     card.querySelector('[data-act="back"]').onclick = back;
     bd.onclick = (e) => { if (e.target === bd) back(); };
     bd.classList.add('open');
@@ -3328,7 +3759,7 @@
 
   const recordsContainedIn = (presetObj) => {
     const prompts = presetObj?.prompts || [], merged = presetObj?.extensions?.stBulkSchemeHelper?.merged || {};
-    return Object.values(getRecords()).filter((r) => r?.name && findRecordEntryId(r, prompts, merged));
+    return Object.values(getRecords('preset')).filter((r) => r?.name && findRecordEntryId(r, prompts, merged));
   };
 
   // 融合前用旧预设里的最新版本更新记录（内容、开关、上下邻居、来自哪里）
@@ -3404,7 +3835,7 @@
 
   /* ----- ① 放进当前预设：只用已选记录，不需要出处 ----- */
   async function placeSelectedIntoCurrent() {
-    const names = Array.from(recUi.selected).filter((n) => hasOwn(getRecords(), n));
+    const names = Array.from(recUi.selected).filter((n) => hasOwn(getRecords('preset'), n));
     if (!names.length) return notify('warning', '请先选择要放进来的记录（点卡片，或点「全选」）');
     if (!isPresetDataReady()) return notify('warning', '预设还在加载，请稍后再试');
     const pm = getPM(), order = getPresetOrder(), ext = getHelperExt();
@@ -3418,7 +3849,7 @@
     if (!ok) return showRecordsModal();
     closeModal();
 
-    const records = names.map((n) => getRecords()[n]);
+    const records = names.map((n) => getRecords('preset')[n]);
     const prompts = pm.serviceSettings.prompts;
     const inserted = new Set(ext.insertedIds || []);
     const idSet = new Set(order.map((o) => o.identifier));
@@ -3466,7 +3897,7 @@
     const contained = new Map(names.map((n) => [n, recordsContainedIn(getStoredPreset(n))]));
     const curBase = baseName(cur);
     names.sort((a, b) => (Number(baseName(b) === curBase) - Number(baseName(a) === curBase)) || (contained.get(b).length - contained.get(a).length) || a.localeCompare(b));
-    const selNames = Array.from(recUi.selected).filter((n) => hasOwn(getRecords(), n));
+    const selNames = Array.from(recUi.selected).filter((n) => hasOwn(getRecords('preset'), n));
 
     const bd = ensureModal(), card = bd.querySelector('.st-bs-modal-card');
     card.innerHTML = `
@@ -3486,7 +3917,7 @@
       row.onclick = async () => {
         const old = getStoredPreset(n);
         const inOld = contained.get(n);
-        const recs = selNames.length ? selNames.map((x) => getRecords()[x]) : inOld;
+        const recs = selNames.length ? selNames.map((x) => getRecords('preset')[x]) : inOld;
         const refreshCount = recs.filter((r) => inOld.includes(r)).length;
         const ok = await showConfirm({
           title: '确认融合',
@@ -3606,9 +4037,216 @@
     bd.classList.add('open');
   }
 
+  /* ---------- 世界书记录表（和预设记录表分开存，只拿世界书用得上的部分） ---------- */
+  const WORLD_RECORDS_FILE_TYPE = 'st-bulk-scheme-helper-world-records';
+  const WI_POS_TEXT = ['角色定义之前', '角色定义之后', '作者注释顶部', '作者注释底部', '@D 深度', '示例消息之前', '示例消息之后', '出口'];
+  const worldLightText = (e) => (e?.constant ? '🔵 常驻' : (e?.vectorized ? '🔗 向量化' : '🟢 触发'));
+
+  // 条目名字：有标题用标题；没有就用触发词（超过 3 个只取前 3 个，后面标「等 N 个」）
+  function worldEntryName(e) {
+    const title = String(e?.comment || '').trim();
+    if (title) return title;
+    const keys = (Array.isArray(e?.key) ? e.key : []).map((k) => String(k).trim()).filter(Boolean);
+    if (!keys.length) return `（无标题 #${e?.uid ?? '?'}）`;
+    return keys.length > 3 ? `${keys.slice(0, 3).join(', ')} 等${keys.length}个` : keys.join(', ');
+  }
+
+  function worldKeysText(e) {
+    const main = (Array.isArray(e?.key) ? e.key : []).join(', ');
+    const sec = (Array.isArray(e?.keysecondary) ? e.keysecondary : []).join(', ');
+    return `主：${main || '（无）'}${sec ? ` ｜ 副：${sec}` : ''}`;
+  }
+
+  function worldInfoText(r) {
+    const e = r.entry || {};
+    const pos = Number.isInteger(Number(e.position)) ? Number(e.position) : 0;
+    const posText = (WI_POS_TEXT[pos] || WI_POS_TEXT[0]) + (pos === 4 ? ` ${e.depth ?? 4}` : '');
+    return [
+      worldLightText(e),
+      r.sourceBook ? `来自「${r.sourceBook}」` : '',
+      `位置：${posText}`,
+      `顺序 ${e.order ?? 100}`,
+      `存底时${r.enabled !== false ? '开' : '关'}`,
+    ].filter(Boolean).join(' · ');
+  }
+
+  // 存底：整条条目全部字段照存，只去掉原来的 uid
+  function makeWorldRecord(e, book) {
+    const entry = structuredClone(e);
+    delete entry.uid;
+    return {
+      name: stripRainbow(worldEntryName(e)),
+      entry,
+      enabled: !e.disable,
+      kind: 'manual',
+      sourceBook: book,
+      srcUid: e.uid,
+      savedAt: Date.now(),
+    };
+  }
+
+  // 批量编辑悬浮条「存底」（世界书）：勾选的条目写进世界书记录表，同名覆盖
+  async function archiveWorldSelected() {
+    pruneHiddenSelection('world');
+    const ids = Array.from(state.world.selected);
+    if (!ids.length) return notify('warning', '请先勾选要存底的条目');
+    const book = getWorldName();
+    if (!book) return notify('warning', '请先在上方选择一本世界书');
+    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const data = loadWI ? await loadWI(book) : null;
+    if (!data?.entries) return notify('error', '无法读取当前世界书');
+    const records = getRecords('world');
+    let saved = 0, overwritten = 0;
+    ids.forEach((u) => {
+      const e = data.entries[u];
+      if (!e) return;
+      const rec = makeWorldRecord(e, book);
+      if (hasOwn(records, rec.name)) overwritten++;
+      records[rec.name] = rec; saved++;
+    });
+    saveRecords();
+    notify('success', `已存底 ${saved} 条到世界书记录表${overwritten ? `（其中覆盖 ${overwritten} 条）` : ''}`);
+  }
+
+  // 在世界书里新建一条：优先用酒馆自己的 createWorldInfoEntry（找第一个没被占用的 uid，不会覆盖原有条目）
+  function newWorldEntryIn(data) {
+    if (typeof wiMod?.createWorldInfoEntry === 'function') return wiMod.createWorldInfoEntry(null, data) || null;
+    let uid = 0;
+    while (uid in data.entries) uid++;
+    data.entries[uid] = { uid };
+    return data.entries[uid];
+  }
+
+  // 放进当前世界书：没有同名的直接新加；有同名的加 🌈 副本（记录开着就把原条目关掉）；一模一样的跳过
+  async function placeRecordsIntoWorld() {
+    const all = getRecords('world');
+    const names = getOrderedRecordNames('world').filter((n) => worldUi.selected.has(n));
+    if (!names.length) return notify('warning', '请先选择要放进来的记录（点卡片，或点「全选」）');
+    const book = getWorldName();
+    if (!book) return notify('warning', '请先在上方选择一本世界书');
+    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+    if (!loadWI || !saveWI) return notify('error', '无法访问世界书接口');
+    const data = await loadWI(book);
+    if (!data?.entries) return notify('error', '无法读取当前世界书');
+
+    const existing = Object.values(data.entries);
+    const nameOf = (e) => stripRainbow(worldEntryName(e));
+    const fresh = [], copies = [], skipped = [];
+    names.forEach((n) => {
+      const r = all[n];
+      if (!r?.entry) return;
+      const same = existing.filter((e) => nameOf(e) === r.name);
+      if (same.some((e) => (e.content || '') === (r.entry.content || ''))) { skipped.push(`${r.name} —— 世界书里已经有一模一样的了`); return; }
+      if (same.some((e) => isRainbowName(String(e.comment || '')))) { skipped.push(`${r.name} —— 已经有 🌈 副本了`); return; }
+      const orig = same[0];
+      if (orig) copies.push({ r, orig, turnOff: r.enabled !== false && !orig.disable });
+      else fresh.push(r);
+    });
+
+    if (!fresh.length && !copies.length) {
+      return showWorldPlaceReport({ book, total: names.length, added: [], copied: [], turnedOff: [], skipped });
+    }
+
+    const offNames = copies.filter((c) => c.turnOff).map((c) => worldEntryName(c.orig));
+    const ok = await showConfirm({
+      title: '放进当前世界书',
+      desc: `把已选的 ${names.length} 条记录放进「${book}」：新加 ${fresh.length} 条`
+        + `${copies.length ? `；同名的 ${copies.length} 条加名字带 🌈 的副本` : ''}`
+        + `${offNames.length ? `，并关掉原有的同名条目：${offNames.join('、')}` : ''}`
+        + `${skipped.length ? `；${skipped.length} 条已经有了，跳过` : ''}。`
+        + '世界书没有「保存」按钮，确认后会直接写进世界书文件。',
+      okText: '放进去',
+    });
+    if (!ok) return showRecordsModal('world');
+
+    let disp = -1;
+    existing.forEach((e) => {
+      const d = Number.isFinite(e.displayIndex) ? e.displayIndex : Number(e.uid);
+      if (Number.isFinite(d) && d > disp) disp = d;
+    });
+    const added = [], copied = [], turnedOff = [], failed = [];
+    const addOne = (r, rainbow) => {
+      const ne = newWorldEntryIn(data);
+      if (!ne || !Number.isInteger(Number(ne.uid))) return null;
+      const uid = ne.uid;
+      Object.assign(ne, structuredClone(r.entry));
+      ne.uid = uid;
+      ne.displayIndex = ++disp;
+      ne.disable = r.enabled === false;
+      if (rainbow) ne.comment = `${r.name}${RAINBOW}`;
+      return ne;
+    };
+
+    try {
+      fresh.forEach((r) => {
+        if (addOne(r, false)) added.push(`${r.name}${r.enabled === false ? '（关）' : '（开）'}`);
+        else failed.push(`${r.name} —— 新建条目失败`);
+      });
+      copies.forEach(({ r, orig, turnOff }) => {
+        if (!addOne(r, true)) { failed.push(`${r.name} —— 新建条目失败`); return; }
+        copied.push(`${r.name}${RAINBOW}${r.enabled === false ? '（关）' : '（开）'}`);
+        if (turnOff) { orig.disable = true; turnedOff.push(worldEntryName(orig)); }
+      });
+      await saveWI(book, data, true);
+      if (getWorldName() === book) reloadWorldUI();
+      if (state.world.bulk) setTimeout(() => { injectCheckboxes('world'); updateDockUI(); }, 200);
+      showWorldPlaceReport({ book, total: names.length, added, copied, turnedOff, skipped: [...skipped, ...failed] });
+    } catch (err) {
+      console.error('[批量编辑与开关方案助手] 放进世界书异常:', err);
+      notify('error', '放进世界书时出错，已停止。请打开这本世界书检查一下。');
+    }
+  }
+
+  function showWorldPlaceReport({ book, total, added, copied, turnedOff, skipped }) {
+    const bd = ensureModal(), card = bd.querySelector('.st-bs-modal-card');
+    const li = (arr) => arr.map((x) => `<li>${escapeHtml(x)}</li>`).join('');
+    const placed = [...added, ...copied];
+    card.innerHTML = `
+      <div class="st-bs-modal-title">放进当前世界书</div>
+      <div class="st-bs-record-report">
+        <p>${escapeHtml(`把 ${total} 条记录放进「${book}」：`)}</p>
+        <p><b>✅ 已放进来 ${placed.length} 条：</b></p>
+        ${placed.length ? `<ul>${li(placed)}</ul>` : '<p style="opacity:.6">（无）</p>'}
+        ${turnedOff.length ? `<p><b>已关掉原有的同名条目 ${turnedOff.length} 条：</b></p><ul>${li(turnedOff)}</ul>` : ''}
+        <p><b>⚠️ 没有放进来 ${skipped.length} 条：</b></p>
+        ${skipped.length ? `<ul>${li(skipped)}</ul>` : '<p style="opacity:.6">（无，全部放进来了）</p>'}
+        ${placed.length ? '<p>已经直接写进世界书文件，新条目排在列表最后。</p>' : ''}
+      </div>
+      <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn st-bs-btn-primary" data-act="ok">知道了</button></div>`;
+    card.querySelector('[data-act="ok"]').onclick = closeModal;
+    bd.onclick = null;
+    bd.classList.add('open');
+  }
+
+  // 世界书记录的全文预览：属性 + 触发词 + 内容（没有上下邻居）
+  function showWorldRecordPreview(r, q, back) {
+    const bd = ensureModal(), card = bd.querySelector('.st-bs-modal-card');
+    card.innerHTML = `
+      <div class="st-bs-modal-title"></div>
+      <div class="st-bs-modal-desc"></div>
+      <div class="st-bs-preview-label">触发词</div>
+      <div class="st-bs-preview-box st-bs-preview-nb"></div>
+      <div class="st-bs-pv-labelrow"><div class="st-bs-preview-label">内容</div><div class="st-bs-pv-tools"><button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button><button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距"><i class="fa-solid fa-gear"></i></button></div></div>
+      <div class="st-bs-preview-box st-bs-preview-content"></div>
+      <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-act="back">返回</button></div>`;
+    card.querySelector('.st-bs-modal-title').textContent = r.name;
+    card.querySelector('.st-bs-modal-desc').textContent = worldInfoText(r);
+    card.querySelector('.st-bs-preview-nb').textContent = worldKeysText(r.entry);
+    const box = card.querySelector('.st-bs-preview-content');
+    box.innerHTML = markHtml(recContent(r), q) || '<span style="opacity:.6">（空）</span>';
+    mountPvSettings(card.querySelector('.st-bs-pv-gear'), card.querySelector('.st-bs-pv-labelrow'), box);
+    mountPvTranslate(card.querySelector('.st-bs-pv-tr'), box, recContent(r) || '');
+    card.querySelector('[data-act="back"]').onclick = back;
+    bd.onclick = (e) => { if (e.target === bd) back(); };
+    bd.classList.add('open');
+    const first = box.querySelector('mark.st-bs-hl');
+    if (first) setTimeout(() => { box.scrollTop = Math.max(0, first.offsetTop - box.clientHeight / 3); }, 30);
+  }
+
   /* ---------- 记录方案：一组记录存个名字；点开可单选 / 区间 / 全选，还能添加、移除、改名 ---------- */
-  function getRecordSchemes() {
-    const s = getRawStore();
+  function getRecordSchemes(kind = recKind) {
+    const s = recBucket(kind);
     if (!s.recordSchemes || typeof s.recordSchemes !== 'object') s.recordSchemes = {};
     return s.recordSchemes;
   }
@@ -3624,7 +4262,7 @@
   }
 
   function showRecordSchemePopup(bd, { mode, ui, isExisting, onDone }) {
-    const editable = mode === 'manage';
+    const editable = mode !== 'insert';
     openSubPopup(bd, (box, close) => {
       const done = () => { close(); onDone(); };
 
@@ -3726,6 +4364,25 @@
       const drawPreview = (name, q = '', back) => {
         const r = getRecords()[name];
         if (!r) return back();
+        if (r.entry) {
+          box.innerHTML = `
+            <div class="st-bs-modal-title"></div>
+            <div class="st-bs-modal-desc"></div>
+            <div class="st-bs-preview-label">触发词</div>
+            <div class="st-bs-preview-box st-bs-preview-nb"></div>
+            <div class="st-bs-preview-label">内容</div>
+            <div class="st-bs-preview-box st-bs-preview-content st-bs-preview-content-sub"></div>
+            <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-sub="back">返回</button></div>`;
+          box.querySelector('.st-bs-modal-title').textContent = r.name;
+          box.querySelector('.st-bs-modal-desc').textContent = worldInfoText(r);
+          box.querySelector('.st-bs-preview-nb').textContent = worldKeysText(r.entry);
+          const wc = box.querySelector('.st-bs-preview-content');
+          wc.innerHTML = markHtml(recContent(r), q) || '<span style="opacity:.6">（空）</span>';
+          box.querySelector('[data-sub="back"]').onclick = back;
+          const wf = wc.querySelector('mark.st-bs-hl');
+          if (wf) setTimeout(() => { wc.scrollTop = Math.max(0, wf.offsetTop - wc.clientHeight / 3); }, 30);
+          return;
+        }
         const nbText = (nb, legacy) => nb?.name ? `${nb.rainbow ? `${nb.name} 🌈` : nb.name}${nb.occ > 1 ? `（第 ${nb.occ} 个同名）` : ''}` : (legacy || '（没有记录）');
         box.innerHTML = `
           <div class="st-bs-modal-title"></div>
@@ -3743,7 +4400,7 @@
         nbs[0].textContent = nbText(r.prev, r.prevName);
         nbs[1].textContent = nbText(r.next, '');
         const content = box.querySelector('.st-bs-preview-content');
-        content.innerHTML = markHtml(r.prompt?.content || '', q) || '<span style="opacity:.6">（空）</span>';
+        content.innerHTML = markHtml(recContent(r), q) || '<span style="opacity:.6">（空）</span>';
         box.querySelector('[data-sub="back"]').onclick = back;
         const first = content.querySelector('mark.st-bs-hl');
         if (first) setTimeout(() => { content.scrollTop = Math.max(0, first.offsetTop - content.clientHeight / 3); }, 30);
@@ -3810,7 +4467,7 @@
 
         const renderMembers = () => {
           const q = subSearch.q.trim(), ql = q.toLowerCase();
-          const shown = q ? members.filter((r) => r.name.toLowerCase().includes(ql) || String(r.prompt?.content || '').toLowerCase().includes(ql)) : members;
+          const shown = q ? members.filter((r) => r.name.toLowerCase().includes(ql) || recContent(r).toLowerCase().includes(ql)) : members;
           shownSelectable = shown.filter((r) => !isExisting(r)).map((r) => r.name);
           ul.innerHTML = '';
           if (!members.length) {
@@ -3823,7 +4480,7 @@
             const cardEl = document.createElement('div');
             cardEl.className = 'st-bs-record-row st-bs-record-card st-bs-mini-card' + (exists ? ' exists' : '');
             cardEl.dataset.name = r.name;
-            cardEl.innerHTML = `<div class="st-bs-record-text"><div class="st-bs-record-name">${markHtml(r.name, q)}${exists ? '（当前预设里已有）' : ''}</div><div class="st-bs-record-preview">${previewHtml(r.prompt?.content, q)}</div></div>
+            cardEl.innerHTML = `<div class="st-bs-record-text"><div class="st-bs-record-name">${markHtml(r.name, q)}${exists ? '（当前预设里已有）' : ''}</div><div class="st-bs-record-preview">${previewHtml(recContent(r), q)}</div></div>
               <div class="st-bs-record-side"><button type="button" class="st-bs-scheme-row-btn" title="查看完整内容"><i class="fa-solid fa-maximize"></i></button></div>`;
             cardEl.onclick = () => {
               if (exists) return;
@@ -3843,6 +4500,7 @@
             ul.appendChild(cardEl);
           });
           sync();
+          fitRecordNames(ul, subSearch.q.trim());
         };
 
         searchInput.value = subSearch.q;
@@ -3933,6 +4591,18 @@
   }
 
   let autoTimer = null;
+  let goneSuspect = { preset: '', names: new Set() };
+  // 酒馆自己留着每个预设「最后一次保存时」的那一份（点了保存才更新）；拿不到就返回 null
+  function getSavedPresetCopy(pname, pm) {
+    const names = openaiMod?.openai_setting_names, list = openaiMod?.openai_settings;
+    if (!pm || !names || !Array.isArray(list) || !hasOwn(names, pname)) return null;
+    const sp = list[names[pname]];
+    if (!sp || !Array.isArray(sp.prompts) || !Array.isArray(sp.prompt_order)) return null;
+    const cid = pm.activeCharacter?.id ?? pm.configuration?.promptOrder?.dummyId;
+    const entry = sp.prompt_order.find((x) => String(x?.character_id) === String(cid));
+    return Array.isArray(entry?.order) ? { prompts: sp.prompts, order: entry.order } : null;
+  }
+
   function scheduleAutoRecord() { clearTimeout(autoTimer); autoTimer = setTimeout(autoRecordPass, 1500); }
 
   function autoRecordPass() {
@@ -3940,17 +4610,21 @@
     if (!isPresetDataReady()) return;
     const ext = openaiMod?.oai_settings?.extensions?.stBulkSchemeHelper;
     if (!Array.isArray(ext?.baseIds)) return;
-    const pm = getPM(), order = getPresetOrder();
-    if (!pm || !Array.isArray(order)) return;
+    const pm = getPM(), pname = getPresetName();
+    // 只看「已保存的那一份」：新加了没保存的不记，删了没保存的不算删
+    const saved = getSavedPresetCopy(pname, pm);
+    if (!pm || !saved) return;
+    const { order, prompts } = saved;
+    const savedById = new Map(prompts.map((x) => [x?.identifier, x]));
     const base = new Set(ext.baseIds), inserted = new Set(ext.insertedIds || []);
-    const records = getRecords(), pname = getPresetName();
+    const records = getRecords('preset');
     let changed = 0;
     order.forEach((o) => {
       const id = o.identifier;
       if (base.has(id) || inserted.has(id)) return;
-      const p = pm.getPromptById?.(id);
+      const p = savedById.get(id);
       if (!isRecordable(p)) return;
-      const rec = makeRecord(p, 'auto', order);
+      const rec = makeRecord(p, 'auto', order, prompts);
       const prev = Object.values(records).find((r) => r?.kind === 'auto' && r.srcId === id && r.sourcePreset === pname);
       if (!prev && hasOwn(records, rec.name) && records[rec.name].kind !== 'auto') return; // 不覆盖手动存底
       const same = prev && prev.name === rec.name && prev.enabled === rec.enabled
@@ -3959,12 +4633,32 @@
       if (same) return;
       if (prev && prev.name !== rec.name) {
         delete records[prev.name];
-        const rg = getRecordGroupStore();
+        const rg = getRecordGroupStore('preset');
         if (rg.of[prev.name] && !rg.of[rec.name]) rg.of[rec.name] = rg.of[prev.name];
         delete rg.of[prev.name];
       }
       records[rec.name] = rec; changed++;
     });
+    // 自动存底的条目在「已保存的预设」里没了：连续两次检查都不在，才标成「预设里已删除」；条目回来就撤掉标记
+    if (order.length) {
+      const liveIds = new Set(order.map((o) => o.identifier));
+      const missing = [];
+      Object.values(records).forEach((r) => {
+        if (!r || r.kind !== 'auto' || r.sourcePreset !== pname || !r.srcId) return;
+        if (liveIds.has(r.srcId)) {
+          if (r.gone) { delete r.gone; changed++; }
+          return;
+        }
+        if (!r.gone) missing.push(r.name);
+      });
+      const prevSuspect = goneSuspect.preset === pname ? goneSuspect.names : new Set();
+      const pending = new Set();
+      missing.forEach((n) => {
+        if (prevSuspect.has(n)) { records[n].gone = Date.now(); changed++; } else pending.add(n);
+      });
+      goneSuspect = { preset: pname, names: pending };
+      if (pending.size) scheduleAutoRecord();
+    }
     if (changed) saveRecords();
   }
 
@@ -3986,6 +4680,11 @@
       if (!state.world.bulk) return;
       clearTimeout(wt); wt = setTimeout(() => { injectCheckboxes('world'); updateDockUI(); }, 70);
     }).observe(wList, { childList: true });
+
+    // 点「保存预设」后过一会儿再检查一遍：自动存底和「预设里已删除」都以保存后的那一份为准
+    document.addEventListener('click', (e) => {
+      if (e.target?.closest?.('#update_oai_preset')) setTimeout(scheduleAutoRecord, 800);
+    }, true);
 
     document.addEventListener('change', (e) => {
       if (e.target?.id === 'settings_preset_openai') {
@@ -4041,6 +4740,7 @@
       if (ctx.event_types.SETTINGS_LOADED) ctx.eventSource.on(ctx.event_types.SETTINGS_LOADED, sync);
       if (ctx.event_types.PRESET_CHANGED) ctx.eventSource.on(ctx.event_types.PRESET_CHANGED, sync);
       if (ctx.event_types.CHAT_CHANGED) ctx.eventSource.on(ctx.event_types.CHAT_CHANGED, (cid) => scheduleChatBindApply(cid));
+      if (ctx.event_types.CHARACTER_RENAMED) ctx.eventSource.on(ctx.event_types.CHARACTER_RENAMED, (oldAvatar, newAvatar) => migrateChatBindings(oldAvatar, newAvatar));
     }
 
     setInterval(() => { if (state.preset.bulk || state.world.bulk) updateDockUI(); }, 450);
