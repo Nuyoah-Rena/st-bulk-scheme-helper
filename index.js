@@ -2247,6 +2247,9 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
   const recContent = (r) => String((r?.entry ? r.entry.content : r?.prompt?.content) ?? '');
+  // 记录显示用的名字：世界书重名的记录内部键是「名字#2」，原名存在 title 里
+  const recTitle = (r) => String(r?.title || r?.name || '');
+  const recLabel = (key) => recTitle(getRecords()[key]) || key;
   const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /* MERGE-CORE-START —— 纯数据逻辑，不碰页面，方便单独测试 */
@@ -2819,7 +2822,7 @@
     const row = document.createElement('div');
     row.className = 'st-bs-record-row st-bs-record-card' + (ui.selected.has(r.name) ? ' selected' : '') + (exists ? ' exists' : '');
     row.dataset.dragKey = r.name;
-    const nameHit = q && r.name.toLowerCase().includes(q.toLowerCase());
+    const nameHit = q && recTitle(r).toLowerCase().includes(q.toLowerCase());
     let extra = '';
     if (mode === 'insert') extra = `<div class="st-bs-record-preview">${previewHtml(recContent(r), q)}</div>`;
     else if (q && !nameHit) { const sn = contentSnippet(recContent(r), q); if (sn) extra = `<div class="st-bs-record-snippet">${sn}</div>`; }
@@ -2827,7 +2830,7 @@
     row.innerHTML = `
       ${draggable ? '<span class="st-bs-drag-handle" title="按住拖动排序"><i class="fa-solid fa-bars"></i></span>' : ''}
       <div class="st-bs-record-text">
-        <div class="st-bs-record-name">${markHtml(r.name, q)}</div>
+        <div class="st-bs-record-name">${markHtml(recTitle(r), q)}</div>
         ${meta ? `<div class="st-bs-record-meta">${escapeHtml(meta)}</div>` : ''}
         ${extra}
       </div>
@@ -2906,6 +2909,16 @@
     let changed = false;
     Object.keys(rg.of).forEach((n) => { if (!hasOwn(all, n) || !ids.has(rg.of[n])) { delete rg.of[n]; changed = true; } });
     Object.keys(rg.collapsed).forEach((id) => { if (!ids.has(id)) { delete rg.collapsed[id]; changed = true; } });
+    // 重名组：一条都不剩就删掉；只剩 1 条说明已经不撞名了，变回普通分组
+    rg.list = rg.list.filter((g) => {
+      if (!g?.dup) return true;
+      const n = Object.values(rg.of).filter((id) => id === g.id).length;
+      if (n > 1) return true;
+      changed = true;
+      if (!n) { delete rg.collapsed[g.id]; return false; }
+      delete g.dup; delete g.dupName;
+      return true;
+    });
     if (changed) saveRecords();
   }
 
@@ -3062,7 +3075,7 @@
         ui.selected.forEach((n) => {
           const row = document.createElement('div');
           row.className = 'st-bs-sel-item';
-          row.innerHTML = `<span class="st-bs-sel-name">${escapeHtml(n)}</span><button type="button" class="st-bs-sel-x" title="取消选中"><i class="fa-solid fa-xmark"></i></button>`;
+          row.innerHTML = `<span class="st-bs-sel-name">${escapeHtml(recLabel(n))}</span><button type="button" class="st-bs-sel-x" title="取消选中"><i class="fa-solid fa-xmark"></i></button>`;
           row.querySelector('button').onclick = () => { ui.selected.delete(n); draw(); renderList(); };
           ul.appendChild(row);
         });
@@ -3276,7 +3289,7 @@
           const item = document.createElement('div');
           item.className = 'st-bs-sel-item';
           item.innerHTML = '<span class="st-bs-sel-name"></span><small style="opacity:.6;flex-shrink:0;"></small>';
-          item.querySelector('span').textContent = n;
+          item.querySelector('span').textContent = recLabel(n);
           const gid = groupIdOf(n);
           item.querySelector('small').textContent = gid ? gName.get(gid) || '' : '';
           ul.appendChild(item);
@@ -3341,7 +3354,7 @@
       const all = getOrderedRecords();
       card.querySelector('.st-bs-modal-title').textContent = mode === 'insert' ? `从记录表插入（${all.length}）` : `${world ? '世界书记录表' : '记录表'}（${all.length}）`;
       const q = ui.query.trim(), ql = q.toLowerCase();
-      const shown = q ? all.filter((r) => r.name.toLowerCase().includes(ql) || recContent(r).toLowerCase().includes(ql)) : all;
+      const shown = q ? all.filter((r) => recTitle(r).toLowerCase().includes(ql) || recContent(r).toLowerCase().includes(ql)) : all;
       const groups = getRecordGroupList();
       const byGroup = new Map(groups.map((g) => [g.id, []]));
       const loose = [];
@@ -3352,23 +3365,26 @@
         else (r.kind === 'auto' && r.gone ? gone : loose).push(r);
       });
 
-      const expandedSel = [], looseSel = [];
+      const expandedSel = [], looseSel = [], dupSel = [];
+      // 重名组（世界书存底时名字撞了、内容又不同）排在「未分组」下面
+      const normalGroups = groups.filter((g) => !g.dup), dupGroups = groups.filter((g) => g.dup);
       let headers = 0;
       canFold = false;
       list.innerHTML = '';
 
-      groups.forEach((g) => {
+      const drawGroup = (g) => {
         const members = byGroup.get(g.id);
         if (q && !members.length) return;
         headers++;
+        const sel = g.dup ? dupSel : expandedSel;
         const folded = isFolded(g.id);
         const block = document.createElement('div');
-        block.className = 'st-bs-rg' + (folded ? ' folded' : '');
+        block.className = 'st-bs-rg' + (folded ? ' folded' : '') + (g.dup ? ' st-bs-rg-dup' : '');
         block.dataset.dragKey = g.id;
         block.dataset.gid = g.id;
         block.innerHTML = `
           <div class="st-bs-rg-head">
-            ${manage && !q ? '<span class="st-bs-drag-handle" title="按住拖动分组排序"><i class="fa-solid fa-bars"></i></span>' : ''}
+            ${manage && !q && !g.dup ? '<span class="st-bs-drag-handle" title="按住拖动分组排序"><i class="fa-solid fa-bars"></i></span>' : ''}
             <i class="fa-solid fa-chevron-${folded ? 'right' : 'down'} st-bs-rg-caret"></i>
             <span class="st-bs-rg-name"></span>
             <span class="st-bs-rg-count">（${members.length}）</span>
@@ -3387,20 +3403,24 @@
           const body = document.createElement('div');
           body.className = 'st-bs-rg-body';
           if (!members.length) body.innerHTML = `<div class="st-bs-rg-empty">（空）${manage ? '选中条目后点左边的 ➕ 放进来' : ''}</div>`;
+          if (g.dup && members.length) body.innerHTML = '<div class="st-bs-rg-dup-tip">以下条目名字重复，建议到世界书里改个标题，再存底一次来区分。</div>';
           members.forEach((r) => {
             body.appendChild(makeCard(r, q));
-            if (!isExisting(r)) expandedSel.push(r.name);
+            if (!isExisting(r)) sel.push(r.name);
           });
           block.appendChild(body);
           if (!q) bindHandleDrag(body, '.st-bs-record-card', onCardReorder, list);
         }
         list.appendChild(block);
-      });
+      };
+
+      normalGroups.forEach(drawGroup);
+      const dupShown = dupGroups.some((g) => !q || byGroup.get(g.id).length);
 
       if (loose.length) {
         const block = document.createElement('div');
         block.className = 'st-bs-rg-none';
-        if (headers || gone.length) block.innerHTML = `<div class="st-bs-rg-none-head">未分组（${loose.length}）</div>`;
+        if (headers || dupShown || gone.length) block.innerHTML = `<div class="st-bs-rg-none-head">未分组（${loose.length}）</div>`;
         const body = document.createElement('div');
         body.className = 'st-bs-rg-none-body';
         loose.forEach((r) => {
@@ -3411,6 +3431,8 @@
         if (!q) bindHandleDrag(body, '.st-bs-record-card', onCardReorder, list);
         list.appendChild(block);
       }
+
+      dupGroups.forEach(drawGroup);
 
       if (gone.length) {
         const block = document.createElement('div');
@@ -3431,8 +3453,8 @@
       else if (!all.length) list.insertAdjacentHTML('beforeend', '<div class="st-bs-record-empty">还没有记录。在批量编辑里勾选条目，点悬浮条上的「存底」即可记录。</div>');
 
       fitRecordNames(list, q);
-      shownNames = [...expandedSel, ...looseSel];
-      targetNames = expandedSel.length ? expandedSel : looseSel;
+      shownNames = [...expandedSel, ...looseSel, ...dupSel];
+      targetNames = expandedSel.length || dupSel.length ? [...expandedSel, ...dupSel] : looseSel;
       renderCount();
     };
 
@@ -3718,7 +3740,7 @@
       <div class="st-bs-preview-label">下一条</div>
       <div class="st-bs-preview-box st-bs-preview-nb"></div>
       <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-act="back">返回</button></div>`;
-    card.querySelector('.st-bs-modal-title').textContent = r.name;
+    card.querySelector('.st-bs-modal-title').textContent = recTitle(r);
     card.querySelector('.st-bs-modal-desc').textContent = `${recordMetaText(r)} · 角色 ${p.role || 'system'} · ${posText} · 存底时${r.enabled !== false ? '开' : '关'}`;
     const nbs = card.querySelectorAll('.st-bs-preview-nb');
     nbs[0].textContent = nbText(r.prev, r.prevName);
@@ -4085,7 +4107,23 @@
     };
   }
 
-  // 批量编辑悬浮条「存底」（世界书）：勾选的条目写进世界书记录表，同名覆盖
+  // 世界书记录换键（条目在世界书里改了标题）：排序位置、记录方案跟过去；所在分组也跟过去，重名组除外
+  function renameWorldRecordKey(oldKey, newKey) {
+    const b = recBucket('world'), rg = getRecordGroupStore('world');
+    if (Array.isArray(b.recordOrder)) b.recordOrder = b.recordOrder.map((n) => (n === oldKey ? newKey : n));
+    Object.values(getRecordSchemes('world')).forEach((arr) => {
+      if (Array.isArray(arr)) arr.forEach((n, i) => { if (n === oldKey) arr[i] = newKey; });
+    });
+    const gid = rg.of[oldKey];
+    delete rg.of[oldKey];
+    const g = gid && rg.list.find((x) => x?.id === gid);
+    if (g && !g.dup) rg.of[newKey] = gid;
+  }
+
+  // 批量编辑悬浮条「存底」（世界书）：
+  // ① 同一条（同一本书、同一个 uid）→ 更新；改过标题也跟着改名
+  // ② 同名、内容一样 → 跳过
+  // ③ 同名、内容不同、也不是同一条 → 两条都留，放进以条目名命名的重名组（排在最下面），不自动改名
   async function archiveWorldSelected() {
     pruneHiddenSelection('world');
     const ids = Array.from(state.world.selected);
@@ -4095,17 +4133,52 @@
     const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
     const data = loadWI ? await loadWI(book) : null;
     if (!data?.entries) return notify('error', '无法读取当前世界书');
-    const records = getRecords('world');
-    let saved = 0, overwritten = 0;
+    const records = getRecords('world'), rg = getRecordGroupStore('world');
+    const added = [], updated = [], skipped = [], dups = [];
+    const sameContent = (a, b) => String(a?.content ?? '') === String(b?.content ?? '');
+    const uniqueKey = (name) => { let i = 2; while (hasOwn(records, `${name}#${i}`)) i++; return `${name}#${i}`; };
+    const dupGroupFor = (name) => {
+      let g = rg.list.find((x) => x?.dup && x.dupName === name);
+      if (!g) { g = { id: newGroupId(), name, dup: true, dupName: name }; rg.list.push(g); }
+      return g;
+    };
     ids.forEach((u) => {
       const e = data.entries[u];
       if (!e) return;
-      const rec = makeWorldRecord(e, book);
-      if (hasOwn(records, rec.name)) overwritten++;
-      records[rec.name] = rec; saved++;
+      const rec = makeWorldRecord(e, book), name = rec.name;
+      const all = Object.values(records).filter((r) => r?.entry);
+      const mine = all.find((r) => r.sourceBook === book && String(r.srcUid) === String(e.uid));
+      if (mine && recTitle(mine) === name) { // 同一条、名字没变：原地更新
+        rec.name = mine.name;
+        if (mine.title) rec.title = mine.title;
+        records[mine.name] = rec;
+        updated.push(name);
+        return;
+      }
+      const others = all.filter((r) => r !== mine && recTitle(r) === name);
+      if (others.some((r) => sameContent(r.entry, rec.entry))) { skipped.push(name); return; }
+      let key = name;
+      if (others.length || hasOwn(records, name)) { key = uniqueKey(name); rec.title = name; }
+      rec.name = key;
+      if (mine) { // 世界书里改了标题：旧名字的记录换成新名字
+        delete records[mine.name];
+        renameWorldRecordKey(mine.name, key);
+        updated.push(`${recTitle(mine)} → ${name}`);
+      }
+      records[key] = rec;
+      if (others.length) {
+        const g = dupGroupFor(name);
+        [...others.map((r) => r.name), key].forEach((k) => { rg.of[k] = g.id; });
+        dups.push(name);
+      } else if (!mine) added.push(name);
     });
     saveRecords();
-    notify('success', `已存底 ${saved} 条到世界书记录表${overwritten ? `（其中覆盖 ${overwritten} 条）` : ''}`);
+    const parts = [];
+    if (added.length) parts.push(`新存 ${added.length} 条`);
+    if (updated.length) parts.push(`更新 ${updated.length} 条`);
+    if (dups.length) parts.push(`重名 ${dups.length} 条（${Array.from(new Set(dups)).join('、')}）：和已有的同名条目内容不同，两条都留着，放在记录表最下面的重名分组里`);
+    if (skipped.length) parts.push(`跳过 ${skipped.length} 条（${skipped.join('、')}）：记录表里已经有一模一样的`);
+    notify(dups.length ? 'warning' : 'success', `世界书记录表：${parts.join('；') || '没有可存底的条目'}`);
   }
 
   // 在世界书里新建一条：优先用酒馆自己的 createWorldInfoEntry（找第一个没被占用的 uid，不会覆盖原有条目）
@@ -4136,9 +4209,9 @@
     names.forEach((n) => {
       const r = all[n];
       if (!r?.entry) return;
-      const same = existing.filter((e) => nameOf(e) === r.name);
-      if (same.some((e) => (e.content || '') === (r.entry.content || ''))) { skipped.push(`${r.name} —— 世界书里已经有一模一样的了`); return; }
-      if (same.some((e) => isRainbowName(String(e.comment || '')))) { skipped.push(`${r.name} —— 已经有 🌈 副本了`); return; }
+      const same = existing.filter((e) => nameOf(e) === recTitle(r));
+      if (same.some((e) => (e.content || '') === (r.entry.content || ''))) { skipped.push(`${recTitle(r)} —— 世界书里已经有一模一样的了`); return; }
+      if (same.some((e) => isRainbowName(String(e.comment || '')))) { skipped.push(`${recTitle(r)} —— 已经有 🌈 副本了`); return; }
       const orig = same[0];
       if (orig) copies.push({ r, orig, turnOff: r.enabled !== false && !orig.disable });
       else fresh.push(r);
@@ -4174,18 +4247,18 @@
       ne.uid = uid;
       ne.displayIndex = ++disp;
       ne.disable = r.enabled === false;
-      if (rainbow) ne.comment = `${r.name}${RAINBOW}`;
+      if (rainbow) ne.comment = `${recTitle(r)}${RAINBOW}`;
       return ne;
     };
 
     try {
       fresh.forEach((r) => {
-        if (addOne(r, false)) added.push(`${r.name}${r.enabled === false ? '（关）' : '（开）'}`);
-        else failed.push(`${r.name} —— 新建条目失败`);
+        if (addOne(r, false)) added.push(`${recTitle(r)}${r.enabled === false ? '（关）' : '（开）'}`);
+        else failed.push(`${recTitle(r)} —— 新建条目失败`);
       });
       copies.forEach(({ r, orig, turnOff }) => {
-        if (!addOne(r, true)) { failed.push(`${r.name} —— 新建条目失败`); return; }
-        copied.push(`${r.name}${RAINBOW}${r.enabled === false ? '（关）' : '（开）'}`);
+        if (!addOne(r, true)) { failed.push(`${recTitle(r)} —— 新建条目失败`); return; }
+        copied.push(`${recTitle(r)}${RAINBOW}${r.enabled === false ? '（关）' : '（开）'}`);
         if (turnOff) { orig.disable = true; turnedOff.push(worldEntryName(orig)); }
       });
       await saveWI(book, data, true);
@@ -4230,7 +4303,7 @@
       <div class="st-bs-pv-labelrow"><div class="st-bs-preview-label">内容</div><div class="st-bs-pv-tools"><button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button><button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距"><i class="fa-solid fa-gear"></i></button></div></div>
       <div class="st-bs-preview-box st-bs-preview-content"></div>
       <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-act="back">返回</button></div>`;
-    card.querySelector('.st-bs-modal-title').textContent = r.name;
+    card.querySelector('.st-bs-modal-title').textContent = recTitle(r);
     card.querySelector('.st-bs-modal-desc').textContent = worldInfoText(r);
     card.querySelector('.st-bs-preview-nb').textContent = worldKeysText(r.entry);
     const box = card.querySelector('.st-bs-preview-content');
@@ -4373,7 +4446,7 @@
             <div class="st-bs-preview-label">内容</div>
             <div class="st-bs-preview-box st-bs-preview-content st-bs-preview-content-sub"></div>
             <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-sub="back">返回</button></div>`;
-          box.querySelector('.st-bs-modal-title').textContent = r.name;
+          box.querySelector('.st-bs-modal-title').textContent = recTitle(r);
           box.querySelector('.st-bs-modal-desc').textContent = worldInfoText(r);
           box.querySelector('.st-bs-preview-nb').textContent = worldKeysText(r.entry);
           const wc = box.querySelector('.st-bs-preview-content');
@@ -4394,7 +4467,7 @@
           <div class="st-bs-preview-label">下一条</div>
           <div class="st-bs-preview-box st-bs-preview-nb"></div>
           <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-sub="back">返回</button></div>`;
-        box.querySelector('.st-bs-modal-title').textContent = r.name;
+        box.querySelector('.st-bs-modal-title').textContent = recTitle(r);
         box.querySelector('.st-bs-modal-desc').textContent = sourceMetaText(r);
         const nbs = box.querySelectorAll('.st-bs-preview-nb');
         nbs[0].textContent = nbText(r.prev, r.prevName);
@@ -4467,7 +4540,7 @@
 
         const renderMembers = () => {
           const q = subSearch.q.trim(), ql = q.toLowerCase();
-          const shown = q ? members.filter((r) => r.name.toLowerCase().includes(ql) || recContent(r).toLowerCase().includes(ql)) : members;
+          const shown = q ? members.filter((r) => recTitle(r).toLowerCase().includes(ql) || recContent(r).toLowerCase().includes(ql)) : members;
           shownSelectable = shown.filter((r) => !isExisting(r)).map((r) => r.name);
           ul.innerHTML = '';
           if (!members.length) {
@@ -4480,7 +4553,7 @@
             const cardEl = document.createElement('div');
             cardEl.className = 'st-bs-record-row st-bs-record-card st-bs-mini-card' + (exists ? ' exists' : '');
             cardEl.dataset.name = r.name;
-            cardEl.innerHTML = `<div class="st-bs-record-text"><div class="st-bs-record-name">${markHtml(r.name, q)}${exists ? '（当前预设里已有）' : ''}</div><div class="st-bs-record-preview">${previewHtml(recContent(r), q)}</div></div>
+            cardEl.innerHTML = `<div class="st-bs-record-text"><div class="st-bs-record-name">${markHtml(recTitle(r), q)}${exists ? '（当前预设里已有）' : ''}</div><div class="st-bs-record-preview">${previewHtml(recContent(r), q)}</div></div>
               <div class="st-bs-record-side"><button type="button" class="st-bs-scheme-row-btn" title="查看完整内容"><i class="fa-solid fa-maximize"></i></button></div>`;
             cardEl.onclick = () => {
               if (exists) return;
@@ -4552,7 +4625,7 @@
             const item = document.createElement('div');
             item.className = 'st-bs-sel-item';
             item.innerHTML = '<span class="st-bs-sel-name"></span>';
-            item.querySelector('span').textContent = x;
+            item.querySelector('span').textContent = recLabel(x);
             delUl.appendChild(item);
           });
           box.querySelector('[data-sub="no"]').onclick = () => drawDetail(n, subSearch);
