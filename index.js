@@ -691,7 +691,7 @@
             <div class="st-bs-pv-head-r">
               ${it.change ? `<span class="st-bs-sd-badge">${tagText[it.change] || '变动'}</span>` : ''}
               <button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button>
-              <button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距"><i class="fa-solid fa-gear"></i></button>
+              <button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距">${TEXT_SIZE_SVG}</button>
             </div>
           </div>
           <div class="st-bs-sd-prev-meta">
@@ -2772,6 +2772,8 @@
   const resetUi = (ui) => { ui.selected.clear(); ui.query = ''; ui.searchOpen = false; ui.rangeMode = false; ui.rangeAnchor = null; };
   const resetRecUi = () => resetUi(recUi);
   // 闭眼：半弧 + 睫毛（和输入密码时的「隐藏」图标同款）
+  // 字号 / 行间距按钮：一小一大两个 A（线条画的，不受字体影响，颜色跟着按钮走）
+  const TEXT_SIZE_SVG = '<svg viewBox="0 0 24 24" width="1.35em" height="1.35em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 20L5 11l3.5 9"/><path d="M2.7 17h4.6"/><path d="M10.5 20L16.5 4.5 22.5 20"/><path d="M12.6 14.6h7.8"/></svg>';
   const EYE_CLOSED_SVG = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10c2.4 3.6 5.6 5.4 9 5.4s6.6-1.8 9-5.4"/><path d="M12 15.4v3"/><path d="M7.3 14.3l-1.4 2.5"/><path d="M16.7 14.3l1.4 2.5"/><path d="M4.2 11.8l-2 1.8"/><path d="M19.8 11.8l2 1.8"/></svg>';
   const isHighlightOn = () => getRawStore().ui?.highlight !== false;
   function setHighlight(on) { const s = getRawStore(); s.ui ||= {}; s.ui.highlight = on; saveRecords(); }
@@ -3735,7 +3737,7 @@
       <div class="st-bs-modal-desc"></div>
       <div class="st-bs-preview-label">上一条</div>
       <div class="st-bs-preview-box st-bs-preview-nb"></div>
-      <div class="st-bs-pv-labelrow"><div class="st-bs-preview-label">内容</div><div class="st-bs-pv-tools"><button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button><button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距"><i class="fa-solid fa-gear"></i></button></div></div>
+      <div class="st-bs-pv-labelrow"><div class="st-bs-preview-label">内容</div><div class="st-bs-pv-tools"><button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button><button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距">${TEXT_SIZE_SVG}</button></div></div>
       <div class="st-bs-preview-box st-bs-preview-content"></div>
       <div class="st-bs-preview-label">下一条</div>
       <div class="st-bs-preview-box st-bs-preview-nb"></div>
@@ -4300,7 +4302,7 @@
       <div class="st-bs-modal-desc"></div>
       <div class="st-bs-preview-label">触发词</div>
       <div class="st-bs-preview-box st-bs-preview-nb"></div>
-      <div class="st-bs-pv-labelrow"><div class="st-bs-preview-label">内容</div><div class="st-bs-pv-tools"><button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button><button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距"><i class="fa-solid fa-gear"></i></button></div></div>
+      <div class="st-bs-pv-labelrow"><div class="st-bs-preview-label">内容</div><div class="st-bs-pv-tools"><button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button><button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距">${TEXT_SIZE_SVG}</button></div></div>
       <div class="st-bs-preview-box st-bs-preview-content"></div>
       <div class="st-bs-modal-actions"><button type="button" class="st-bs-btn" data-act="back">返回</button></div>`;
     card.querySelector('.st-bs-modal-title').textContent = recTitle(r);
