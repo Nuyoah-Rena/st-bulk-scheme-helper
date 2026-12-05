@@ -5324,7 +5324,13 @@
     if (b.dataset.fp === 'findbar') { fpUi().fpFindBar = !fpFindBarOn(); saveRecords(); return fpRender(); }
     if (b.dataset.fp === 'fprev') return fpFindStep(-1);
     if (b.dataset.fp === 'fnext') return fpFindStep(1);
-    if (b.dataset.fp === 'ecancel') { const e = fpCurEntry(); if (e) fp.draft = { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() }; return fpRender(); }
+    // 取消：不保存改动，直接回到列表（和左上角返回一样，只是不再问）
+    if (b.dataset.fp === 'ecancel') {
+      fp.draft = null; fp.view = 'list';
+      await fpRender();
+      const l = fpListEl(); if (l) l.scrollTop = fp.scroll;
+      return;
+    }
     if (b.dataset.fp === 'esave') return fpEditSave();
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.keepScroll = false; return fpRender(); }
     if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
@@ -5542,7 +5548,7 @@
         <button type="button" class="st-bs-fp-sq" data-fp="fnext" aria-label="下一个" title="下一个">${FP_ICON.down}</button></div>` : ''}
       </div>
       <div class="st-bs-fp-pvc" data-fpedit aria-label="条目内容" spellcheck="false"></div>
-      <div class="st-bs-fp-edbar"><span data-clean="${canEdit ? '点内容框就能直接改' : ''}" data-dirty="${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}"></span><button type="button" class="st-bs-fp-btn" data-fp="ecancel" disabled>取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave" disabled>保存</button></div>
+      <div class="st-bs-fp-edbar"><span data-clean="${canEdit ? '点内容框就能直接改' : ''}" data-dirty="${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}"></span><button type="button" class="st-bs-fp-btn" data-fp="ecancel" title="不保存，回到列表">取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave" disabled>保存</button></div>
       </div>` };
   }
 
@@ -5606,7 +5612,7 @@
     if (!pv) return;
     const d = fpDirty();
     pv.classList.toggle('dirty', d);
-    pv.querySelectorAll('[data-fp="ecancel"],[data-fp="esave"]').forEach((x) => { x.disabled = !d; });
+    pv.querySelectorAll('[data-fp="esave"]').forEach((x) => { x.disabled = !d; });
     const t = pv.querySelector('.st-bs-fp-edbar > span');
     if (t) t.textContent = d ? t.dataset.dirty : t.dataset.clean;
   }
