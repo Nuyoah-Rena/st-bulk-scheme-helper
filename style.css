@@ -2153,12 +2153,13 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   backdrop-filter: blur(var(--blurStrength, 10px));
   -webkit-backdrop-filter: blur(var(--blurStrength, 10px));
   border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5));
-  box-shadow: 0 6px 24px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.5));
   font-size: 14px;
   line-height: 1.5;
   touch-action: none;
 }
 .st-bs-fp.open { display: flex; }
+/* 面板默认不要阴影：外框阴影去掉，酒馆主题加在每个字上的文字阴影也不要 */
+.st-bs-fp, .st-bs-fp *, .st-bs-fp-pill, .st-bs-fp-pill * { text-shadow: none !important; }
 .st-bs-fp [hidden] { display: none !important; }
 .st-bs-fp *, .st-bs-fp *::before, .st-bs-fp *::after { box-sizing: border-box; min-width: 0; }
 .st-bs-fp button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; margin: 0; }
@@ -2363,7 +2364,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp .st-bs-pv-set input.st-bs-pv-num { color: var(--fp-ink); background: var(--fp-soft); border-color: var(--fp-line); }
 
 /* 缩小后的胶囊 */
-.st-bs-fp-pill { position: fixed; z-index: 10050; display: none; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; font-weight: 600; color: var(--SmartThemeBodyColor, #ddd); background: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.85)); backdrop-filter: blur(var(--blurStrength, 10px)); -webkit-backdrop-filter: blur(var(--blurStrength, 10px)); border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5)); box-shadow: 0 4px 16px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.5)); touch-action: none; cursor: pointer; }
+.st-bs-fp-pill { position: fixed; z-index: 10050; display: none; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; font-weight: 600; color: var(--SmartThemeBodyColor, #ddd); background: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.85)); backdrop-filter: blur(var(--blurStrength, 10px)); -webkit-backdrop-filter: blur(var(--blurStrength, 10px)); border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5)); touch-action: none; cursor: pointer; }
 .st-bs-fp-pill.open { display: flex; }
 
 @media (prefers-reduced-motion: reduce) {
