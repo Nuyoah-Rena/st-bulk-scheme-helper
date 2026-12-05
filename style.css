@@ -2150,8 +2150,8 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   overflow: hidden;
   color: var(--fp-ink);
   background: var(--fp-bg);
-  backdrop-filter: blur(var(--blurStrength, 10px));
-  -webkit-backdrop-filter: blur(var(--blurStrength, 10px));
+  backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
+  -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
   border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5));
   font-size: 14px;
   line-height: 1.5;
@@ -2246,7 +2246,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 
 .st-bs-fp-grp { margin-bottom: 6px; border: 1px solid var(--fp-line); border-radius: 10px; }
 /* 分组名吸顶：往下翻很远也知道在哪个分组；点它就折起来 */
-.st-bs-fp-gh { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; border-radius: 9px 9px 0 0; background: linear-gradient(var(--fp-soft), var(--fp-soft)), var(--fp-bg); backdrop-filter: blur(var(--blurStrength, 10px)); -webkit-backdrop-filter: blur(var(--blurStrength, 10px)); box-shadow: 0 1px 0 var(--fp-line); }
+.st-bs-fp-gh { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; border-radius: 9px 9px 0 0; background: linear-gradient(var(--fp-soft), var(--fp-soft)), var(--fp-bg); backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)); -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)); box-shadow: 0 1px 0 var(--fp-line); }
 .st-bs-fp-grp.fold .st-bs-fp-gh { border-radius: 9px; box-shadow: none; }
 .st-bs-fp-ghb { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 10px; border: 0; background: none; text-align: left; font-size: 13.5px; font-weight: 600; }
 .st-bs-fp-gname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2364,7 +2364,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp .st-bs-pv-set input.st-bs-pv-num { color: var(--fp-ink); background: var(--fp-soft); border-color: var(--fp-line); }
 
 /* 缩小后的胶囊 */
-.st-bs-fp-pill { position: fixed; z-index: 10050; display: none; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; font-weight: 600; color: var(--SmartThemeBodyColor, #ddd); background: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.85)); backdrop-filter: blur(var(--blurStrength, 10px)); -webkit-backdrop-filter: blur(var(--blurStrength, 10px)); border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5)); touch-action: none; cursor: pointer; }
+.st-bs-fp-pill { position: fixed; z-index: 10050; display: none; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; font-weight: 600; color: var(--SmartThemeBodyColor, #ddd); background: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.85)); backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)); -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)); border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5)); touch-action: none; cursor: pointer; }
 .st-bs-fp-pill.open { display: flex; }
 
 @media (prefers-reduced-motion: reduce) {
