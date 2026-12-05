@@ -5042,8 +5042,11 @@
       const old = ctx.chatMetadata.world_info;
       if (on) ctx.chatMetadata.world_info = book; else delete ctx.chatMetadata.world_info;
       document.querySelectorAll('.chat_lorebook_button').forEach((b) => b.classList.toggle('world_set', on));
-      await (ctx.saveMetadata || ctx.saveMetadataDebounced)?.();
       notify('success', on ? `当前聊天的世界书${old && old !== book ? `换成了「${book}」（原来是「${old}」）` : `设为「${book}」`}` : `已从当前聊天取下「${book}」`);
+      // 存聊天要等酒馆把整份聊天写完，可能很慢：先刷新面板，存盘放后台
+      fpRender();
+      try { await (ctx.saveMetadata || ctx.saveMetadataDebounced)?.(); } catch (err) { console.warn('[批量编辑与开关方案助手] 保存聊天失败', err); notify('error', '聊天保存失败，请稍后再试'); }
+      return;
     }
     fpRender();
   }
@@ -5275,7 +5278,13 @@
       await fpLoadWorld(fp.book);
       return fpRender();
     }
-    if (b.dataset.bind) return fpBind(b.dataset.bind, fp.world?.book);
+    if (b.dataset.bind) {
+      if (fp.binding) return; // 上一次还没处理完，连点不算
+      fp.binding = true;
+      b.classList.add('is-busy');
+      try { await fpBind(b.dataset.bind, fp.world?.book); } finally { fp.binding = false; document.querySelectorAll('#st-bs-fp [data-bind].is-busy').forEach((x) => x.classList.remove('is-busy')); }
+      return;
+    }
   }
 
   const fpEntryRow = (e) => `
@@ -5508,12 +5517,16 @@
     const win = document.getElementById('st-bs-fp'), vv = window.visualViewport;
     if (!win || !vv || !win.classList.contains('open')) return;
     const bottom = vv.offsetTop + vv.height;
-    const kb = window.innerHeight - vv.height > 120 && win.contains(document.activeElement);
+    const act = document.activeElement;
+    const kb = window.innerHeight - vv.height > 120 && win.contains(act);
+    win.classList.toggle('kb', kb);
+    win.classList.toggle('kb-find', kb && act?.dataset?.fpfq != null);
     if (kb) {
       if (!win.dataset.kb) win.dataset.kb = JSON.stringify([win.style.top, win.style.height]);
       const h = Math.min(win.offsetHeight, Math.max(200, vv.height - 8));
       win.style.height = `${h}px`;
       win.style.top = `${Math.max(vv.offsetTop + 4, Math.min(win.offsetTop, bottom - h - 4))}px`;
+      requestAnimationFrame(() => { if (win.contains(act)) act.scrollIntoView?.({ block: 'nearest' }); });
     } else if (win.dataset.kb) {
       const [t, h] = JSON.parse(win.dataset.kb);
       delete win.dataset.kb;
@@ -5669,6 +5682,7 @@
       window.visualViewport.addEventListener('resize', fit);
       window.visualViewport.addEventListener('scroll', fit);
       document.addEventListener('focusout', () => setTimeout(fpFitKeyboard, 300));
+      document.addEventListener('focusin', (e) => { if (e.target.closest?.('#st-bs-fp')) setTimeout(fpFitKeyboard, 0); });
     }
     window.addEventListener('resize', () => {
       const win = document.getElementById('st-bs-fp');

@@ -2279,6 +2279,11 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-bt { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--fp-line); border-radius: 18px; background: none; font-size: 13.5px; }
 .st-bs-fp-bt[aria-pressed="true"] { border-color: var(--fp-acc); color: var(--fp-acc); font-weight: 600; background: color-mix(in srgb, var(--fp-acc) 12%, transparent); }
 .st-bs-fp-bt:disabled { opacity: 0.55; cursor: not-allowed; }
+.st-bs-fp-bt.is-busy { opacity: 0.5; pointer-events: none; }
+/* 手机键盘弹起：上半部分不限高，缩内容框；在查找时先藏起触发词和来源，查找框不被挡 */
+.st-bs-fp.kb .st-bs-fp-pvtop { max-height: none; overflow: visible; }
+.st-bs-fp.kb .st-bs-fp-pv .st-bs-fp-pvc { min-height: 48px; }
+.st-bs-fp.kb-find .st-bs-fp-kedit, .st-bs-fp.kb-find .st-bs-fp-pvm { display: none; }
 
 .st-bs-fp-foot { display: none; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--fp-line); font-size: 13px; }
 .st-bs-fp-foot.on { display: flex; }
