@@ -2197,12 +2197,19 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-empty { padding: 24px 8px; text-align: center; color: var(--fp-em); font-size: 13px; }
 
 .st-bs-fp-scs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fp-em); margin: 0; }
-.st-bs-fp-selw { position: relative; flex: 1; display: flex; }
-.st-bs-fp-scs select { flex: 1; width: 100%; min-height: 42px; margin: 0; font-size: 16px; color: var(--fp-ink); background: var(--fp-soft); border: 1px solid var(--fp-line); border-radius: 10px; padding: 6px 34px 6px 10px; -webkit-appearance: none !important; -moz-appearance: none !important; appearance: none !important; background-image: none !important; }
-.st-bs-fp-scs select.match { border-color: var(--fp-acc); color: var(--fp-acc); font-weight: 600; }
-.st-bs-fp-selw > svg { position: absolute; right: 12px; top: 50%; margin-top: -7px; pointer-events: none; color: var(--fp-em); }
-.st-bs-fp-scs select.match + svg { color: var(--fp-acc); }
-.st-bs-fp-scs select:disabled + svg { opacity: 0.4; }
+.st-bs-fp-scb { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 12px; border: 1px solid var(--fp-line); border-radius: 10px; background: var(--fp-soft); color: var(--fp-ink); font-size: 15px; text-align: left; }
+.st-bs-fp-scb .st-bs-fp-ddn { flex: 1; }
+.st-bs-fp-scb svg { flex: none; color: var(--fp-em); transition: transform 0.15s; }
+.st-bs-fp-scb[aria-expanded="true"] svg { transform: rotate(180deg); }
+.st-bs-fp-scb.match { border-color: var(--fp-acc); color: var(--fp-acc); font-weight: 600; }
+.st-bs-fp-scb.match svg { color: var(--fp-acc); }
+.st-bs-fp-scb:disabled { opacity: 0.55; cursor: not-allowed; }
+.st-bs-fp-scl { display: flex; flex-direction: column; max-height: 240px; overflow: auto; margin: 6px 0 0 38px; padding: 4px; border: 1px solid var(--fp-line); border-radius: 10px; background: var(--fp-soft); }
+.st-bs-fp-scl button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 8px; border: 0; border-radius: 7px; background: none; text-align: left; }
+.st-bs-fp-scl button > i, .st-bs-fp-scl button > svg { width: 13px; flex: none; }
+.st-bs-fp-scl button .st-bs-fp-ddn { flex: 1; }
+.st-bs-fp-scl button:hover { background: var(--fp-soft); }
+.st-bs-fp-scl button[aria-selected="true"] { color: var(--fp-acc); font-weight: 600; }
 .st-bs-fp-status { font-size: 12.5px; margin: 6px 0 10px; color: var(--fp-em); }
 .st-bs-fp-status.ok { color: var(--fp-acc); }
 
@@ -2295,12 +2302,13 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-pv .st-bs-fp-pvc { flex: 1; min-height: 60px; overflow: auto; overscroll-behavior: contain; outline: none; cursor: text; }
 .st-bs-fp-pv .st-bs-fp-pvc[contenteditable]:focus { border-color: var(--fp-acc); }
 .st-bs-fp-pv .st-bs-fp-pvc:empty::before { content: "（空）"; opacity: 0.6; }
-.st-bs-fp-edbar { flex: none; display: none; align-items: center; gap: 8px; padding-top: 8px; }
-.st-bs-fp-pv.dirty .st-bs-fp-edbar { display: flex; }
-.st-bs-fp-edbar span { flex: 1; font-size: 12px; color: var(--fp-acc); }
+.st-bs-fp-edbar { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.st-bs-fp-edbar span { flex: 1; font-size: 12px; color: var(--fp-em); }
+.st-bs-fp-pv.dirty .st-bs-fp-edbar span { color: var(--fp-acc); }
+.st-bs-fp-edbar .st-bs-fp-btn:disabled { opacity: 0.4; cursor: default; }
 .st-bs-fp-kedit { display: grid; gap: 6px; margin-bottom: 8px; }
 .st-bs-fp-kedit label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; color: var(--fp-em); }
-.st-bs-fp-kedit label span { width: 4.5em; flex: none; }
+.st-bs-fp-kedit label span { width: 5.5em; flex: none; }
 .st-bs-fp-kedit input { flex: 1; min-height: 38px; margin: 0; padding: 4px 10px; font-size: 16px; color: var(--fp-ink); background: var(--fp-soft); border: 1px solid var(--fp-line); border-radius: 8px; }
 /* 高亮开关（眼睛）：搜索框右端一个，预览查找条里一个，是同一个设置 */
 .st-bs-fp-eyeb { flex: none; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--fp-em); font-size: 17px; }

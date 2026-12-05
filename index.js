@@ -4866,7 +4866,7 @@
     tab: 'preset', book: null, view: 'list', pv: null, scroll: 0, dd: false, ddq: '',
     q: { preset: '', world: '' }, f: { preset: 'all', world: 'all' }, fold: new Set(),
     world: null, // { book, entries: [...] } 当前这本世界书读出来的条目
-    renderSeq: 0,
+    renderSeq: 0, scdd: false,
     draft: null, // 预览里的内容草稿：{ id, content, keys: [主, 副] }
     keepScroll: true,
     fq: '', fi: 0, // 预览里的查找词、当前第几个
@@ -5183,7 +5183,7 @@
       }
       if (act === 'save') { document.getElementById('update_oai_preset')?.click(); setTimeout(fpRender, 900); return; }
       if (act === 'undo') { fpUndoPreset(); return fpRender(); }
-      if (b.dataset.tab) { fp.tab = b.dataset.tab; fp.view = 'list'; fp.dd = false; fp.keepScroll = false; fpRender(); return; }
+      if (b.dataset.tab) { fp.tab = b.dataset.tab; fp.view = 'list'; fp.dd = false; fp.scdd = false; fp.keepScroll = false; fpRender(); return; }
       fpBodyClick(b);
     });
     const body = win.querySelector('.st-bs-fp-body');
@@ -5201,14 +5201,6 @@
     });
     body.addEventListener('keydown', (e) => {
       if (e.target.dataset.fpfq != null && e.key === 'Enter') { e.preventDefault(); fpFindStep(e.shiftKey ? -1 : 1); }
-    });
-    body.addEventListener('change', async (e) => {
-      if (e.target.dataset.fpsc == null || !e.target.value) return;
-      const name = e.target.value;
-      if (fp.tab === 'preset') await applyScheme('preset', name);
-      else await applyScheme('world', name, { targetName: fp.world?.book });
-      if (fp.tab === 'world') await fpLoadWorld(fp.world?.book);
-      fpRender();
     });
   }
 
@@ -5253,6 +5245,14 @@
       setTimeout(fpRender, 250);
       return;
     }
+    if (b.dataset.fp === 'scdd') { fp.scdd = !fp.scdd; return fpRender(); }
+    if (b.dataset.sc != null) {
+      const name = b.dataset.sc;
+      fp.scdd = false;
+      if (fp.tab === 'preset') await applyScheme('preset', name);
+      else { await applyScheme('world', name, { targetName: fp.world?.book }); await fpLoadWorld(fp.world?.book); }
+      return fpRender();
+    }
     if (b.dataset.fp === 'foldall') {
       const keys = fp.groupKeys || [];
       const all = keys.every((k) => fp.fold.has(`preset:${k}`));
@@ -5270,7 +5270,7 @@
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.keepScroll = false; return fpRender(); }
     if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
-      fp.book = b.dataset.book; fp.dd = false; fp.q.world = ''; fp.keepScroll = false;
+      fp.book = b.dataset.book; fp.dd = false; fp.scdd = false; fp.q.world = ''; fp.keepScroll = false;
       fpUi().fpBook = fp.book; saveRecords();
       await fpLoadWorld(fp.book);
       return fpRender();
@@ -5295,11 +5295,12 @@
     else if (hit) status = `当前开关与方案「${hit}」一致`;
     else if (active && hasOwn(sc, active)) status = `比方案「${active}」改了 ${diffs.find(([n]) => n === active)[1]} 条`;
     else status = '当前开关和所有方案都不一样';
-    // 自己画一个 V 箭头：别的插件把下拉框箭头样式去掉时也看得出这是下拉框
-    return `<label class="st-bs-fp-scs">方案<span class="st-bs-fp-selw"><select data-fpsc class="${hit ? 'match' : ''}"${names.length ? '' : ' disabled'}>
-        ${hit ? '' : `<option value="" selected>${names.length ? '— 没有一致的方案 —' : '没有方案'}</option>`}
-        ${names.map((n) => `<option value="${escapeHtml(n)}"${n === hit ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('')}
-      </select>${FP_ICON.chev}</span></label>
+    // 不用原生 <select>：「下拉框美化」之类的脚本会接管所有 select，弹出的列表被面板挡住
+    const label = hit || (names.length ? '— 没有一致的方案 —' : '没有方案');
+    const dmap = new Map(diffs);
+    const open = fp.scdd && names.length;
+    return `<div class="st-bs-fp-scs"><span>方案</span><button type="button" class="st-bs-fp-scb${hit ? ' match' : ''}" data-fp="scdd" aria-haspopup="listbox" aria-expanded="${Boolean(open)}"${names.length ? '' : ' disabled'}><span class="st-bs-fp-ddn">${escapeHtml(label)}</span>${FP_ICON.chev}</button></div>
+      ${open ? `<div class="st-bs-fp-scl" role="listbox" aria-label="选择方案">${names.map((n) => `<button type="button" role="option" data-sc="${escapeHtml(n)}" aria-selected="${n === hit}">${n === hit ? FP_ICON.check : '<i></i>'}<span class="st-bs-fp-ddn">${escapeHtml(n)}</span><span class="st-bs-fp-gn">${n === hit ? '一致' : `差 ${dmap.get(n)} 条`}</span></button>`).join('')}</div>` : ''}
       <div class="st-bs-fp-status${hit ? ' ok' : ''}">${escapeHtml(status)}</div>`;
   }
 
@@ -5311,7 +5312,7 @@
   function fpTools(extra = '') {
     const t = fp.tab, f = fp.f[t];
     return `<div class="st-bs-fp-tools">${extra}
-      <label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpq placeholder="搜索名字或内容" value="${escapeHtml(fp.q[t])}" aria-label="搜索条目" autocomplete="off">${fpEyeBtn()}</label>
+      <label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpq placeholder="搜索" value="${escapeHtml(fp.q[t])}" aria-label="搜索条目" autocomplete="off">${fpEyeBtn()}</label>
       <div class="st-bs-fp-seg" role="group" aria-label="筛选">${[['all', '全部'], ['on', '开'], ['off', '关']].map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
     </div>`;
   }
@@ -5414,8 +5415,8 @@
     if (!fp.draft || fp.draft.id !== e.id) fp.draft = { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() };
     const where = isP ? `${getPresetName()}${e.group ? ` · 「${e.group}」` : ''}` : `${fp.world.book} · ${{ c: '常驻', t: '触发', v: '向量化' }[e.type]}`;
     const canEdit = !(isP && e.marker), fb = fpFindBarOn();
-    const keys = isP ? '' : `<div class="st-bs-fp-kedit"><label><span>触发词</span><input type="text" data-fpkey="0" autocomplete="off" placeholder="用逗号隔开，全角逗号也行"></label>
-        <label><span>副触发词</span><input type="text" data-fpkey="1" autocomplete="off" placeholder="可留空"></label></div>`;
+    const keys = isP ? '' : `<div class="st-bs-fp-kedit"><label><span>主要关键字</span><input type="text" data-fpkey="0" autocomplete="off" placeholder="用逗号隔开，全角逗号也行"></label>
+        <label title="酒馆里的「可选过滤器」：主要关键字命中后，再按条目设的逻辑（与任意 / 与所有 / 非任何 / 非所有）检查这些词"><span>可选过滤器</span><input type="text" data-fpkey="1" autocomplete="off" placeholder="一般留空"></label></div>`;
     return { e, canEdit, html: `<div class="st-bs-fp-pv">
       <div class="st-bs-fp-pvtop">
       <div class="st-bs-fp-pvh"><h3 class="${e.on ? '' : 'off'}"></h3>
@@ -5433,7 +5434,7 @@
         <button type="button" class="st-bs-fp-sq" data-fp="fnext" aria-label="下一个" title="下一个">${FP_ICON.down}</button></div>` : ''}
       </div>
       <div class="st-bs-fp-pvc" data-fpedit aria-label="条目内容" spellcheck="false"></div>
-      <div class="st-bs-fp-edbar"><span>${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}</span><button type="button" class="st-bs-fp-btn" data-fp="ecancel">取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave">保存</button></div>
+      <div class="st-bs-fp-edbar"><span data-clean="${canEdit ? '点内容框就能直接改' : ''}" data-dirty="${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}"></span><button type="button" class="st-bs-fp-btn" data-fp="ecancel" disabled>取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave" disabled>保存</button></div>
       </div>` };
   }
 
@@ -5493,7 +5494,31 @@
     return d.content !== e.content || (fp.tab === 'world' && (d.keys[0] !== e.keys[0] || d.keys[1] !== e.keys[1]));
   }
   function fpDirtyBar() {
-    document.querySelector('#st-bs-fp .st-bs-fp-pv')?.classList.toggle('dirty', fpDirty());
+    const pv = document.querySelector('#st-bs-fp .st-bs-fp-pv');
+    if (!pv) return;
+    const d = fpDirty();
+    pv.classList.toggle('dirty', d);
+    pv.querySelectorAll('[data-fp="ecancel"],[data-fp="esave"]').forEach((x) => { x.disabled = !d; });
+    const t = pv.querySelector('.st-bs-fp-edbar > span');
+    if (t) t.textContent = d ? t.dataset.dirty : t.dataset.clean;
+  }
+
+  // 手机弹出键盘时，面板底部（保存键）会被键盘盖住：临时把面板挪上来、必要时压矮，键盘收起再还原
+  function fpFitKeyboard() {
+    const win = document.getElementById('st-bs-fp'), vv = window.visualViewport;
+    if (!win || !vv || !win.classList.contains('open')) return;
+    const bottom = vv.offsetTop + vv.height;
+    const kb = window.innerHeight - vv.height > 120 && win.contains(document.activeElement);
+    if (kb) {
+      if (!win.dataset.kb) win.dataset.kb = JSON.stringify([win.style.top, win.style.height]);
+      const h = Math.min(win.offsetHeight, Math.max(200, vv.height - 8));
+      win.style.height = `${h}px`;
+      win.style.top = `${Math.max(vv.offsetTop + 4, Math.min(win.offsetTop, bottom - h - 4))}px`;
+    } else if (win.dataset.kb) {
+      const [t, h] = JSON.parse(win.dataset.kb);
+      delete win.dataset.kb;
+      win.style.top = t; win.style.height = h;
+    }
   }
 
   async function fpEditSave() {
@@ -5638,6 +5663,13 @@
       if (m) setTimeout(() => { if (window.$) window.$(m).fadeOut(200); else m.style.display = 'none'; }, 0);
     });
     menu.appendChild(item);
+    if (window.visualViewport) {
+      let kt = null;
+      const fit = () => { clearTimeout(kt); kt = setTimeout(fpFitKeyboard, 60); };
+      window.visualViewport.addEventListener('resize', fit);
+      window.visualViewport.addEventListener('scroll', fit);
+      document.addEventListener('focusout', () => setTimeout(fpFitKeyboard, 300));
+    }
     window.addEventListener('resize', () => {
       const win = document.getElementById('st-bs-fp');
       if (!win?.classList.contains('open')) return;
