@@ -4859,6 +4859,9 @@
     pill: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="3"/><rect x="3" y="13" width="18" height="6" rx="3"/></svg>',
     pen: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
     eye: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg>',
+    x: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   };
@@ -4866,7 +4869,7 @@
     tab: 'preset', book: null, view: 'list', pv: null, scroll: 0, dd: false, ddq: '',
     q: { preset: '', world: '' }, f: { preset: 'all', world: 'all' }, fold: new Set(),
     world: null, // { book, entries: [...] } 当前这本世界书读出来的条目
-    renderSeq: 0, scdd: false,
+    renderSeq: 0, scdd: false, scq: '', scnew: false, scUndo: null, pdd: false, pddq: '',
     draft: null, // 预览里的内容草稿：{ id, content, keys: [主, 副] }
     keepScroll: true,
     fq: '', fi: 0, // 预览里的查找词、当前第几个
@@ -5186,7 +5189,7 @@
       }
       if (act === 'save') { document.getElementById('update_oai_preset')?.click(); setTimeout(fpRender, 900); return; }
       if (act === 'undo') { fpUndoPreset(); return fpRender(); }
-      if (b.dataset.tab) { fp.tab = b.dataset.tab; fp.view = 'list'; fp.dd = false; fp.scdd = false; fp.keepScroll = false; fpRender(); return; }
+      if (b.dataset.tab) { fp.tab = b.dataset.tab; fp.view = 'list'; fp.dd = false; fp.scdd = false; fp.pdd = false; fp.scnew = false; fp.scUndo = null; fp.keepScroll = false; fpRender(); return; }
       fpBodyClick(b);
     });
     const body = win.querySelector('.st-bs-fp-body');
@@ -5194,6 +5197,8 @@
       const t = e.target;
       if (t.dataset.fpq != null) { fp.q[fp.tab] = t.value; fp.keepScroll = false; fpRender(); }
       else if (t.dataset.fpddq != null) { fp.ddq = t.value; fpRender(); }
+      else if (t.dataset.fpscq != null) { fp.scq = t.value; fpRender(); }
+      else if (t.dataset.fppq != null) { fp.pddq = t.value; fpRender(); }
       else if (t.dataset.fpfq != null) { fp.fq = t.value; fp.fi = 0; fpFind(true); }
       else if (t.dataset.fpedit != null && fp.draft) { fp.draft.content = fpReadBox(t); fpDirtyBar(); }
       else if (t.dataset.fpkey != null && fp.draft) {
@@ -5204,17 +5209,32 @@
     });
     body.addEventListener('keydown', (e) => {
       if (e.target.dataset.fpfq != null && e.key === 'Enter') { e.preventDefault(); fpFindStep(e.shiftKey ? -1 : 1); }
+      if (e.target.dataset.fpnew != null && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fpSchemeNew(); }
     });
   }
 
   const fpListEl = () => document.querySelector('#st-bs-fp .st-bs-fp-list');
   const fpCurEntry = () => (fp.tab === 'preset' ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.pv);
 
+  async function fpSchemeNew() {
+    const inp = document.querySelector('#st-bs-fp [data-fpnew]');
+    const name = inp?.value.trim();
+    if (!name) { notify('warning', '请输入方案名字'); inp?.focus(); return; }
+    const { mode, target } = fpSchemeTarget();
+    if (!target) return;
+    const exists = hasOwn(fpSchemes(mode, target), name);
+    if (exists && !window.confirm(`方案「${name}」已经有了，要用现在的开关覆盖它吗？`)) return;
+    await saveScheme(mode, target, name);
+    fp.scnew = false; fp.scdd = false; fp.scUndo = null;
+    fpRender();
+  }
+
   async function fpBodyClick(b) {
     const list = fpListEl();
     if (b.dataset.sw) {
       if (b.disabled) return;
       const id = b.dataset.sw, on = b.getAttribute('aria-checked') !== 'true';
+      fp.scUndo = null;
       if (fp.tab === 'preset') fpTogglePreset(id, on);
       else { await fpToggleWorld(id, on); await fpLoadWorld(fp.world?.book); }
       return fpRender();
@@ -5248,10 +5268,49 @@
       setTimeout(fpRender, 250);
       return;
     }
-    if (b.dataset.fp === 'scdd') { fp.scdd = !fp.scdd; return fpRender(); }
+    if (b.dataset.fp === 'clr') {
+      const inp = b.parentElement.querySelector('input');
+      if (inp) { inp.value = ''; inp.focus(); inp.dispatchEvent(new Event('input', { bubbles: true })); }
+      return;
+    }
+    if (b.dataset.fp === 'scdd') { fp.scdd = !fp.scdd; fp.pdd = false; fp.dd = false; fp.scq = ''; fp.scnew = false; return fpRender(); }
+    if (b.dataset.fp === 'pdd') { fp.pdd = !fp.pdd; fp.scdd = false; fp.pddq = ''; return fpRender(); }
+    if (b.dataset.fpp != null) {
+      const sel = document.querySelector('#settings_preset_openai');
+      if (!sel) return;
+      const diff = fpPresetDiff();
+      if (diff && diff.length && !window.confirm(`当前预设有 ${diff.length} 处开关改动还没保存，换预设后这些改动会丢掉。继续吗？`)) return;
+      fp.pdd = false; fp.scUndo = null; fp.keepScroll = false;
+      if (sel.value !== b.dataset.fpp) { sel.value = b.dataset.fpp; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      await fpRender();
+      setTimeout(() => { fp.keepScroll = false; fpRender(); }, 700);
+      return;
+    }
+    if (b.dataset.fp === 'scnew') { fp.scnew = true; await fpRender(); document.querySelector('#st-bs-fp [data-fpnew]')?.focus(); return; }
+    if (b.dataset.fp === 'scnewx') { fp.scnew = false; return fpRender(); }
+    if (b.dataset.fp === 'scnewok') return fpSchemeNew();
+    if (b.dataset.fp === 'scsave') {
+      const { mode, target } = fpSchemeTarget(), name = fp.scCur;
+      if (!target || !name) return;
+      const bucket = mode === 'preset' ? getStore().presetSchemes : getStore().worldSchemes;
+      const prev = bucket[target]?.[name] ? JSON.parse(JSON.stringify(bucket[target][name])) : null;
+      await saveScheme(mode, target, name);
+      fp.scUndo = prev ? { key: `${mode}:${target}`, name, snap: prev } : null;
+      return fpRender();
+    }
+    if (b.dataset.fp === 'scundo') {
+      const u = fp.scUndo, { mode, target } = fpSchemeTarget();
+      if (!u || u.key !== `${mode}:${target}`) return;
+      const bucket = mode === 'preset' ? getStore().presetSchemes : getStore().worldSchemes;
+      (bucket[target] ||= {})[u.name] = u.snap;
+      persistStore(); refreshSchemeButton(mode);
+      fp.scUndo = null;
+      notify('info', `方案「${u.name}」已恢复成刷新前的样子`);
+      return fpRender();
+    }
     if (b.dataset.sc != null) {
       const name = b.dataset.sc;
-      fp.scdd = false;
+      fp.scdd = false; fp.scUndo = null;
       if (fp.tab === 'preset') await applyScheme('preset', name);
       else { await applyScheme('world', name, { targetName: fp.world?.book }); await fpLoadWorld(fp.world?.book); }
       return fpRender();
@@ -5271,9 +5330,9 @@
     if (b.dataset.fp === 'ecancel') { const e = fpCurEntry(); if (e) fp.draft = { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() }; return fpRender(); }
     if (b.dataset.fp === 'esave') return fpEditSave();
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.keepScroll = false; return fpRender(); }
-    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
+    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
-      fp.book = b.dataset.book; fp.dd = false; fp.scdd = false; fp.q.world = ''; fp.keepScroll = false;
+      fp.book = b.dataset.book; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
       fpUi().fpBook = fp.book; saveRecords();
       await fpLoadWorld(fp.book);
       return fpRender();
@@ -5297,31 +5356,74 @@
   function fpSchemeBlock(mode, target, entries) {
     const sc = fpSchemes(mode, target), names = Object.keys(sc);
     const diffs = names.map((n) => [n, fpSchemeDiff(sc[n], entries)]);
-    const hit = diffs.find(([, d]) => d === 0)?.[0] || null;
-    const active = (mode === 'preset' ? getStore().activePresetScheme : getStore().activeWorldScheme)?.[target];
-    let status;
-    if (!names.length) status = '还没有方案。在批量编辑里勾好条目，点「存为方案」就有了。';
-    else if (hit) status = `当前开关与方案「${hit}」一致`;
-    else if (active && hasOwn(sc, active)) status = `比方案「${active}」改了 ${diffs.find(([n]) => n === active)[1]} 条`;
-    else status = '当前开关和所有方案都不一样';
-    // 不用原生 <select>：「下拉框美化」之类的脚本会接管所有 select，弹出的列表被面板挡住
-    const label = hit || (names.length ? '— 没有一致的方案 —' : '没有方案');
     const dmap = new Map(diffs);
-    const open = fp.scdd && names.length;
-    return `<div class="st-bs-fp-scs"><span>方案</span><button type="button" class="st-bs-fp-scb${hit ? ' match' : ''}" data-fp="scdd" aria-haspopup="listbox" aria-expanded="${Boolean(open)}"${names.length ? '' : ' disabled'}><span class="st-bs-fp-ddn">${escapeHtml(label)}</span>${FP_ICON.chev}</button></div>
-      ${open ? `<div class="st-bs-fp-scl" role="listbox" aria-label="选择方案">${names.map((n) => `<button type="button" role="option" data-sc="${escapeHtml(n)}" aria-selected="${n === hit}">${n === hit ? FP_ICON.check : '<i></i>'}<span class="st-bs-fp-ddn">${escapeHtml(n)}</span><span class="st-bs-fp-gn">${n === hit ? '一致' : `差 ${dmap.get(n)} 条`}</span></button>`).join('')}</div>` : ''}
-      <div class="st-bs-fp-status${hit ? ' ok' : ''}">${escapeHtml(status)}</div>`;
+    const active = (mode === 'preset' ? getStore().activePresetScheme : getStore().activeWorldScheme)?.[target];
+    // 好几个方案都一致时，优先算刚用过的那个
+    const hit = (active && dmap.get(active) === 0 ? active : null) || diffs.find(([, d]) => d === 0)?.[0] || null;
+    // 「当前方案」：和开关一致的那个；都不一致就是上次用的那个
+    const cur = hit || (active && hasOwn(sc, active) ? active : null);
+    fp.scCur = cur;
+    let status;
+    if (!names.length) status = '还没有方案。点上面的方案框，选「新建方案」把当前开关存下来。';
+    else if (hit) status = `当前开关与方案「${hit}」一致`;
+    else if (cur) status = `比方案「${cur}」改了 ${dmap.get(cur)} 条，点右边刷新键可存进这个方案`;
+    else status = '当前开关和所有方案都不一样';
+    const undo = fp.scUndo && fp.scUndo.key === `${mode}:${target}` ? ` <button type="button" class="st-bs-fp-link" data-fp="scundo">撤销</button>` : '';
+    if (undo) status = `已把当前开关存进方案「${fp.scUndo.name}」`;
+    const label = cur || (names.length ? '选择方案' : '还没有方案');
+    const tag = cur && cur !== hit ? `<span class="st-bs-fp-tag">改了 ${dmap.get(cur)} 条</span>` : '';
+    // 不用原生 <select>：「下拉框美化」之类的脚本会接管所有 select，弹出的列表被面板挡住
+    let list = '';
+    if (fp.scdd) {
+      const q = fp.scq.trim().toLowerCase();
+      const shown = names.filter((n) => !q || n.toLowerCase().includes(q));
+      const newRow = fp.scnew
+        ? `<div class="st-bs-fp-scnew"><input type="text" data-fpnew placeholder="新方案名字（同名会覆盖）" aria-label="新方案名字" autocomplete="off" enterkeyhint="done"><button type="button" class="st-bs-fp-btn" data-fp="scnewx">取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="scnewok">存</button></div>`
+        : `<button type="button" class="st-bs-fp-scadd" data-fp="scnew">${FP_ICON.plus}<span class="st-bs-fp-ddn">新建方案（用现在的开关）</span></button>`;
+      list = `<div class="st-bs-fp-scl" role="listbox" aria-label="选择方案">${newRow}
+        ${names.length > 1 ? fpSearch('data-fpscq', fp.scq, `搜索方案（共 ${names.length} 个）`, '搜索方案') : ''}
+        ${shown.map((n) => `<button type="button" role="option" data-sc="${escapeHtml(n)}" aria-selected="${n === hit}">${n === hit ? FP_ICON.check : '<i></i>'}<span class="st-bs-fp-ddn">${escapeHtml(n)}</span><span class="st-bs-fp-gn">${dmap.get(n) === 0 ? '一致' : `差 ${dmap.get(n)} 条`}</span></button>`).join('')}
+        ${names.length && !shown.length ? '<div class="st-bs-fp-empty">没有这个方案</div>' : ''}</div>`;
+    }
+    return `<div class="st-bs-fp-scs"><span>方案</span><div class="st-bs-fp-scf${hit ? ' match' : ''}">
+        <button type="button" class="st-bs-fp-scb" data-fp="scdd" aria-haspopup="listbox" aria-expanded="${fp.scdd}"><span class="st-bs-fp-ddn">${escapeHtml(label)}</span>${tag}</button>
+        <button type="button" class="st-bs-fp-ic" data-fp="scsave" title="${cur ? `把现在的开关存进方案「${escapeHtml(cur)}」` : '还没有选方案'}" aria-label="把现在的开关存进当前方案"${cur ? '' : ' disabled'}>${FP_ICON.refresh}</button></div></div>
+      ${list}
+      <div class="st-bs-fp-status${hit && !undo ? ' ok' : ''}">${escapeHtml(status)}${undo}</div>`;
   }
+
+  // 当前预设也能在面板里换：读酒馆的预设下拉框
+  function fpPresetPicker() {
+    const sel = document.querySelector('#settings_preset_openai');
+    const opts = sel ? Array.from(sel.options).map((o) => ({ v: o.value, n: o.textContent.trim() })) : [];
+    const name = getPresetName();
+    let list = '';
+    if (fp.pdd) {
+      const q = fp.pddq.trim().toLowerCase();
+      const shown = opts.filter((o) => !q || o.n.toLowerCase().includes(q));
+      list = `<div class="st-bs-fp-scl" role="listbox" aria-label="选择预设">${fpSearch('data-fppq', fp.pddq, `搜索预设（共 ${opts.length} 个）`, '搜索预设')}
+        ${shown.map((o) => `<button type="button" role="option" data-fpp="${escapeHtml(o.v)}" aria-selected="${o.n === name}">${o.n === name ? FP_ICON.check : '<i></i>'}<span class="st-bs-fp-ddn">${escapeHtml(o.n)}</span></button>`).join('')}
+        ${shown.length ? '' : '<div class="st-bs-fp-empty">没有这个预设</div>'}</div>`;
+    }
+    return `<div class="st-bs-fp-scs"><span>预设</span><div class="st-bs-fp-scf">
+        <button type="button" class="st-bs-fp-scb" data-fp="pdd" aria-haspopup="listbox" aria-expanded="${fp.pdd}"${opts.length ? '' : ' disabled'}><span class="st-bs-fp-ddn">${escapeHtml(name)}</span>${FP_ICON.chev}</button></div></div>${list}`;
+  }
+
+  const fpSchemeTarget = () => (fp.tab === 'preset' ? { mode: 'preset', target: getPresetName() } : { mode: 'world', target: fp.world?.book });
 
   const fpEyeBtn = (cls = '') => {
     const hl = isHighlightOn();
     return `<button type="button" class="st-bs-fp-eyeb${cls}${hl ? ' is-on' : ''}" data-fp="hl" title="${hl ? '关闭关键词高亮' : '打开关键词高亮'}" aria-label="${hl ? '关闭关键词高亮' : '打开关键词高亮'}" aria-pressed="${hl}">${hl ? FP_ICON.eye : EYE_CLOSED_SVG}</button>`;
   };
 
+  // 搜索框：有字就一直显示的细线叉叉（纯 CSS 判断：placeholder 没显示 = 有字）
+  const fpClr = '<button type="button" class="st-bs-fp-clr" data-fp="clr" aria-label="清空" title="清空">' + '__X__' + '</button>';
+  const fpSearch = (attr, value, ph, label, extra = '') => `<label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" ${attr} placeholder="${escapeHtml(ph)}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" autocomplete="off" enterkeyhint="search">${fpClr.replace('__X__', FP_ICON.x)}${extra}</label>`;
+
   function fpTools(extra = '') {
     const t = fp.tab, f = fp.f[t];
     return `<div class="st-bs-fp-tools">${extra}
-      <label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpq placeholder="搜索" value="${escapeHtml(fp.q[t])}" aria-label="搜索条目" autocomplete="off">${fpEyeBtn()}</label>
+      ${fpSearch('data-fpq', fp.q[t], '搜索', '搜索条目', fpEyeBtn())}
       <div class="st-bs-fp-seg" role="group" aria-label="筛选">${[['all', '全部'], ['on', '开'], ['off', '关']].map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
     </div>`;
   }
@@ -5337,7 +5439,7 @@
   function fpPresetHtml() {
     const pname = getPresetName(), entries = fpPresetEntries();
     if (!entries.length) return fpSplit('', '<div class="st-bs-fp-empty">读不到预设条目。请确认 API 是「聊天补全」，并且预设已经加载好。</div>');
-    const top = `<div class="st-bs-fp-tgt">当前预设 <strong>${escapeHtml(pname)}</strong></div>${fpSchemeBlock('preset', pname, entries)}`;
+    const top = `${fpPresetPicker()}${fpSchemeBlock('preset', pname, entries)}`;
     // 分组按第一次出现的顺序排；没分组的连续条目各成一段「未分组」
     const blocks = [];
     entries.forEach((e) => {
@@ -5380,7 +5482,7 @@
     const m = all.filter((n) => !q || n.toLowerCase().includes(q));
     const used = m.filter((n) => Object.keys(fpBookUses(n)).length), rest = m.filter((n) => !used.includes(n));
     const item = (n) => `<button type="button" data-book="${escapeHtml(n)}" class="${n === fp.book ? 'cur' : ''}"><span class="st-bs-fp-ddn">${escapeHtml(n)}</span>${fpTags(n)}</button>`;
-    return `<div class="st-bs-fp-ddp"><input type="search" data-fpddq placeholder="搜索世界书（共 ${all.length} 本）" value="${escapeHtml(fp.ddq)}" aria-label="搜索世界书" autocomplete="off">
+    return `<div class="st-bs-fp-ddp">${fpSearch('data-fpddq', fp.ddq, `搜索世界书（共 ${all.length} 本）`, '搜索世界书')}
       <div class="st-bs-fp-ddl">${used.length ? `<h4>这个聊天在用</h4>${used.map(item).join('')}` : ''}${rest.length ? `<h4>其他</h4>${rest.map(item).join('')}` : ''}${m.length ? '' : '<div class="st-bs-fp-empty">没有这本世界书</div>'}</div></div>`;
   }
 
@@ -5436,7 +5538,7 @@
         <button type="button" class="st-bs-sd-exp-btn st-bs-fp-fbtn${fb ? ' is-on' : ''}" data-fp="findbar" title="${fb ? '收起查找' : '在内容里查找'}" aria-pressed="${fb}">${FP_ICON.search}</button>
         <button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button>
         <button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距">${TEXT_SIZE_SVG}</button></div>
-      ${fb ? `<div class="st-bs-fp-find"><label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpfq placeholder="在内容里查找" aria-label="在内容里查找" autocomplete="off" enterkeyhint="search"></label>
+      ${fb ? `<div class="st-bs-fp-find">${fpSearch('data-fpfq', '', '在内容里查找', '在内容里查找')}
         <span class="st-bs-fp-fn" aria-live="polite"></span>
         ${fpEyeBtn(' st-bs-fp-sq')}
         <button type="button" class="st-bs-fp-sq" data-fp="fprev" aria-label="上一个" title="上一个">${FP_ICON.up}</button>
@@ -5605,7 +5707,7 @@
     win.querySelector('.st-bs-fp-foot').classList.toggle('on', Boolean(diff && diff.length));
 
     const act = document.activeElement;
-    const focusKey = act && body.contains(act) ? (act.dataset.fpq != null ? '[data-fpq]' : act.dataset.fpddq != null ? '[data-fpddq]' : act.dataset.fpfq != null ? '[data-fpfq]' : null) : null;
+    const focusKey = act && body.contains(act) ? (act.dataset.fpq != null ? '[data-fpq]' : act.dataset.fpddq != null ? '[data-fpddq]' : act.dataset.fpfq != null ? '[data-fpfq]' : act.dataset.fpscq != null ? '[data-fpscq]' : act.dataset.fppq != null ? '[data-fppq]' : act.dataset.fpnew != null ? '[data-fpnew]' : null) : null;
     const caret = focusKey ? act.selectionStart : null;
     const refocus = () => {
       if (!focusKey) return;
