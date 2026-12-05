@@ -2188,19 +2188,26 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-tabs button { min-height: 38px; border: 1px solid var(--fp-line); border-radius: 9px; background: none; font-size: 14px; }
 .st-bs-fp-tabs button[aria-selected="true"] { background: var(--fp-acc); border-color: transparent; color: var(--fp-bg); font-weight: 600; }
 
-.st-bs-fp-body { flex: 1; overflow: auto; padding: 10px; overscroll-behavior: contain; touch-action: pan-y; }
+.st-bs-fp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 10px 10px 0; }
+/* 上面（目标、方案、搜索、折叠键）固定，只有条目列表滚 */
+.st-bs-fp-top { flex: none; max-height: 70%; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.st-bs-fp-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: 10px; }
 .st-bs-fp-tgt { font-size: 13px; color: var(--fp-em); margin-bottom: 8px; }
 .st-bs-fp-tgt strong { color: var(--fp-ink); font-size: 14px; }
 .st-bs-fp-empty { padding: 24px 8px; text-align: center; color: var(--fp-em); font-size: 13px; }
 
 .st-bs-fp-scs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fp-em); margin: 0; }
-.st-bs-fp-scs select { flex: 1; min-height: 42px; margin: 0; font-size: 16px; color: var(--fp-ink); background: var(--fp-soft); border: 1px solid var(--fp-line); border-radius: 10px; padding: 6px 10px; }
+.st-bs-fp-selw { position: relative; flex: 1; display: flex; }
+.st-bs-fp-scs select { flex: 1; width: 100%; min-height: 42px; margin: 0; font-size: 16px; color: var(--fp-ink); background: var(--fp-soft); border: 1px solid var(--fp-line); border-radius: 10px; padding: 6px 34px 6px 10px; -webkit-appearance: none !important; -moz-appearance: none !important; appearance: none !important; background-image: none !important; }
 .st-bs-fp-scs select.match { border-color: var(--fp-acc); color: var(--fp-acc); font-weight: 600; }
+.st-bs-fp-selw > svg { position: absolute; right: 12px; top: 50%; margin-top: -7px; pointer-events: none; color: var(--fp-em); }
+.st-bs-fp-scs select.match + svg { color: var(--fp-acc); }
+.st-bs-fp-scs select:disabled + svg { opacity: 0.4; }
 .st-bs-fp-status { font-size: 12.5px; margin: 6px 0 10px; color: var(--fp-em); }
 .st-bs-fp-status.ok { color: var(--fp-acc); }
 
 .st-bs-fp-tools { display: flex; gap: 6px; margin-bottom: 8px; }
-.st-bs-fp-srch { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 8px; border: 1px solid var(--fp-line); border-radius: 9px; background: var(--fp-soft); color: var(--fp-em); }
+.st-bs-fp-srch { flex: 1; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 2px 0 8px; border: 1px solid var(--fp-line); border-radius: 9px; background: var(--fp-soft); color: var(--fp-em); }
 .st-bs-fp-srch input { flex: 1; min-height: 38px; margin: 0; padding: 0; border: 0; background: none; color: var(--fp-ink); font-size: 16px; outline: none; box-shadow: none; }
 .st-bs-fp-seg { display: flex; flex: none; border: 1px solid var(--fp-line); border-radius: 9px; overflow: hidden; }
 .st-bs-fp-seg button { min-height: 38px; padding: 0 9px; border: 0; background: none; font-size: 13px; }
@@ -2208,7 +2215,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 
 .st-bs-fp-grp { margin-bottom: 6px; border: 1px solid var(--fp-line); border-radius: 10px; }
 /* 分组名吸顶：往下翻很远也知道在哪个分组；点它就折起来 */
-.st-bs-fp-gh { position: sticky; top: -10px; z-index: 2; display: flex; align-items: center; border-radius: 9px 9px 0 0; background: linear-gradient(var(--fp-soft), var(--fp-soft)), var(--fp-bg); backdrop-filter: blur(var(--blurStrength, 10px)); -webkit-backdrop-filter: blur(var(--blurStrength, 10px)); box-shadow: 0 1px 0 var(--fp-line); }
+.st-bs-fp-gh { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; border-radius: 9px 9px 0 0; background: linear-gradient(var(--fp-soft), var(--fp-soft)), var(--fp-bg); backdrop-filter: blur(var(--blurStrength, 10px)); -webkit-backdrop-filter: blur(var(--blurStrength, 10px)); box-shadow: 0 1px 0 var(--fp-line); }
 .st-bs-fp-grp.fold .st-bs-fp-gh { border-radius: 9px; box-shadow: none; }
 .st-bs-fp-ghb { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 10px; border: 0; background: none; text-align: left; font-size: 13.5px; font-weight: 600; }
 .st-bs-fp-gname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2282,20 +2289,24 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-pvbar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .st-bs-fp-pvbar > span { flex: 1; font-size: 12.5px; color: var(--fp-em); }
 .st-bs-fp-pvc { padding: 10px 12px; border: 1px solid var(--fp-line); border-radius: 10px; background: var(--fp-soft); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; touch-action: pan-y; }
-/* 预览：上面的名字、开关、按钮固定，只有内容框自己滚 */
-.st-bs-fp-body.pvmode { display: flex; flex-direction: column; overflow: hidden; }
-.st-bs-fp-pv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.st-bs-fp-pvtop { flex: none; }
-.st-bs-fp-pv .st-bs-fp-pvc { flex: 1; min-height: 60px; overflow: auto; overscroll-behavior: contain; }
-.st-bs-fp-pv .st-bs-fp-keys { max-height: 4.6em; overflow: auto; }
-.st-bs-fp-ta { width: 100%; margin: 0; resize: none; font: inherit; color: var(--fp-ink); outline: none; box-shadow: none; }
-.st-bs-fp-ta:focus { border-color: var(--fp-acc); }
-.st-bs-fp-edbar { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
-.st-bs-fp-edbar span { flex: 1; font-size: 12px; color: var(--fp-em); }
+/* 预览：上面的名字、开关、按钮固定，只有内容框自己滚；内容框本身可直接改 */
+.st-bs-fp-pv { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 10px; }
+.st-bs-fp-pvtop { flex: none; max-height: 60%; overflow: auto; }
+.st-bs-fp-pv .st-bs-fp-pvc { flex: 1; min-height: 60px; overflow: auto; overscroll-behavior: contain; outline: none; cursor: text; }
+.st-bs-fp-pv .st-bs-fp-pvc[contenteditable]:focus { border-color: var(--fp-acc); }
+.st-bs-fp-pv .st-bs-fp-pvc:empty::before { content: "（空）"; opacity: 0.6; }
+.st-bs-fp-edbar { flex: none; display: none; align-items: center; gap: 8px; padding-top: 8px; }
+.st-bs-fp-pv.dirty .st-bs-fp-edbar { display: flex; }
+.st-bs-fp-edbar span { flex: 1; font-size: 12px; color: var(--fp-acc); }
 .st-bs-fp-kedit { display: grid; gap: 6px; margin-bottom: 8px; }
 .st-bs-fp-kedit label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; color: var(--fp-em); }
 .st-bs-fp-kedit label span { width: 4.5em; flex: none; }
 .st-bs-fp-kedit input { flex: 1; min-height: 38px; margin: 0; padding: 4px 10px; font-size: 16px; color: var(--fp-ink); background: var(--fp-soft); border: 1px solid var(--fp-line); border-radius: 8px; }
+/* 高亮开关（眼睛）：搜索框右端一个，预览查找条里一个，是同一个设置 */
+.st-bs-fp-eyeb { flex: none; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--fp-em); font-size: 17px; }
+.st-bs-fp-eyeb.is-on { color: var(--fp-acc); }
+.st-bs-fp-eyeb:hover { background: var(--fp-soft); }
+.st-bs-fp-eyeb svg { display: block; }
 /* 查找条：像 Safari，当前这个黄色，其余白色 */
 .st-bs-fp-find { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; }
 .st-bs-fp-find .st-bs-fp-srch { margin-right: 4px; }
@@ -2305,7 +2316,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-pvc mark.st-bs-hl { background: #ffffff !important; color: #000 !important; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
 .st-bs-fp-pvc mark.st-bs-hl.cur { background: #ffd60a !important; box-shadow: 0 0 0 2px #ffd60a; }
 .st-bs-fp .st-bs-sd-exp-btn svg { display: block; }
-.st-bs-fp .st-bs-fp-eye.is-on { color: var(--fp-acc); }
+.st-bs-fp .st-bs-fp-fbtn.is-on { color: var(--fp-acc); border-color: var(--fp-acc); }
 .st-bs-fp .st-bs-sd-exp-btn { width: 32px; height: 32px; font-size: 14px; color: var(--fp-ink); background: var(--fp-soft); border-color: var(--fp-line); }
 .st-bs-fp .st-bs-sd-exp-btn.active, .st-bs-fp .st-bs-sd-exp-btn.st-bs-pv-tr.is-on { background: var(--fp-acc); color: var(--fp-bg); border-color: transparent; }
 .st-bs-fp .st-bs-pv-set { border-color: var(--fp-line); background: var(--fp-soft); color: var(--fp-ink); }

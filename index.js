@@ -4867,10 +4867,11 @@
     q: { preset: '', world: '' }, f: { preset: 'all', world: 'all' }, fold: new Set(),
     world: null, // { book, entries: [...] } 当前这本世界书读出来的条目
     renderSeq: 0,
-    edit: null, // 预览里正在编辑：{ id, content, keys: [主, 副] }
+    draft: null, // 预览里的内容草稿：{ id, content, keys: [主, 副] }
+    keepScroll: true,
     fq: '', fi: 0, // 预览里的查找词、当前第几个
   };
-  const fpHl = { box: null, obs: null };
+  const fpHl = { box: null };
   // 全角逗号一律当半角用（世界书触发词）
   const fpHalfComma = (s) => String(s ?? '').replace(/，/g, ',');
   const fpUi = () => { const s = getRawStore(); s.ui ||= {}; return s.ui; };
@@ -5175,29 +5176,27 @@
         return;
       }
       if (act === 'back') {
-        (async () => {
-          if (await fpEditDirty() && !window.confirm('改了的内容还没保存，确定不要了吗？')) return;
-          fp.edit = null; fp.view = 'list';
-          await fpRender();
-          win.querySelector('.st-bs-fp-body').scrollTop = fp.scroll;
-        })();
+        if (fpDirty() && !window.confirm('改了的内容还没保存，确定不要了吗？')) return;
+        fp.draft = null; fp.view = 'list';
+        fpRender().then(() => { const l = fpListEl(); if (l) l.scrollTop = fp.scroll; });
         return;
       }
       if (act === 'save') { document.getElementById('update_oai_preset')?.click(); setTimeout(fpRender, 900); return; }
       if (act === 'undo') { fpUndoPreset(); return fpRender(); }
-      if (b.dataset.tab) { fp.tab = b.dataset.tab; fp.view = 'list'; fp.dd = false; fpRender().then(() => { win.querySelector('.st-bs-fp-body').scrollTop = 0; }); return; }
+      if (b.dataset.tab) { fp.tab = b.dataset.tab; fp.view = 'list'; fp.dd = false; fp.keepScroll = false; fpRender(); return; }
       fpBodyClick(b);
     });
     const body = win.querySelector('.st-bs-fp-body');
     body.addEventListener('input', (e) => {
       const t = e.target;
-      if (t.dataset.fpq != null) { fp.q[fp.tab] = t.value; fpRender(); }
+      if (t.dataset.fpq != null) { fp.q[fp.tab] = t.value; fp.keepScroll = false; fpRender(); }
       else if (t.dataset.fpddq != null) { fp.ddq = t.value; fpRender(); }
       else if (t.dataset.fpfq != null) { fp.fq = t.value; fp.fi = 0; fpFind(true); }
-      else if (t.dataset.fpedit != null && fp.edit) fp.edit.content = t.value;
-      else if (t.dataset.fpkey != null && fp.edit) {
+      else if (t.dataset.fpedit != null && fp.draft) { fp.draft.content = fpReadBox(t); fpDirtyBar(); }
+      else if (t.dataset.fpkey != null && fp.draft) {
         if (t.value.includes('，')) { const c = t.selectionStart; t.value = fpHalfComma(t.value); try { t.setSelectionRange(c, c); } catch (_) { /* 无所谓 */ } }
-        fp.edit.keys[Number(t.dataset.fpkey)] = t.value;
+        fp.draft.keys[Number(t.dataset.fpkey)] = t.value;
+        fpDirtyBar();
       }
     });
     body.addEventListener('keydown', (e) => {
@@ -5213,8 +5212,11 @@
     });
   }
 
+  const fpListEl = () => document.querySelector('#st-bs-fp .st-bs-fp-list');
+  const fpCurEntry = () => (fp.tab === 'preset' ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.pv);
+
   async function fpBodyClick(b) {
-    const win = document.getElementById('st-bs-fp'), body = win.querySelector('.st-bs-fp-body');
+    const list = fpListEl();
     if (b.dataset.sw) {
       if (b.disabled) return;
       const id = b.dataset.sw, on = b.getAttribute('aria-checked') !== 'true';
@@ -5223,20 +5225,23 @@
       return fpRender();
     }
     if (b.dataset.pv) {
-      fp.scroll = body.scrollTop; fp.view = 'preview'; fp.pv = b.dataset.pv; fp.edit = null;
+      fp.scroll = list ? list.scrollTop : 0; fp.view = 'preview'; fp.pv = b.dataset.pv;
+      const e = fpCurEntry();
+      fp.draft = e ? { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() } : null;
       fp.fq = fp.q[fp.tab].trim(); fp.fi = 0;
-      await fpRender(); body.scrollTop = 0; return;
+      return fpRender();
     }
     if (b.dataset.g != null) {
       const k = `${fp.tab}:${b.dataset.g}`, grp = b.closest('.st-bs-fp-grp');
       // 吸在顶上的分组名被点了：折起来后把这个分组拉回视野
-      const stuck = grp && grp.getBoundingClientRect().top < body.getBoundingClientRect().top;
+      const stuck = list && grp && grp.getBoundingClientRect().top < list.getBoundingClientRect().top - 1;
       const folding = !fp.fold.has(k);
       folding ? fp.fold.add(k) : fp.fold.delete(k);
       await fpRender();
-      if (stuck && folding) {
-        const g = Array.from(body.querySelectorAll('.st-bs-fp-grp[data-gk]')).find((x) => x.dataset.gk === b.dataset.g);
-        if (g) body.scrollTop = Math.max(0, g.offsetTop - body.offsetTop - 4);
+      const l2 = fpListEl();
+      if (stuck && folding && l2) {
+        const g = Array.from(l2.querySelectorAll('.st-bs-fp-grp[data-gk]')).find((x) => x.dataset.gk === b.dataset.g);
+        if (g) l2.scrollTop = Math.max(0, g.getBoundingClientRect().top - l2.getBoundingClientRect().top + l2.scrollTop);
       }
       return;
     }
@@ -5253,28 +5258,19 @@
       const all = keys.every((k) => fp.fold.has(`preset:${k}`));
       keys.forEach((k) => (all ? fp.fold.delete(`preset:${k}`) : fp.fold.add(`preset:${k}`)));
       await fpRender();
-      const tools = body.querySelector('.st-bs-fp-tools');
-      if (!all && tools) body.scrollTop = Math.min(body.scrollTop, Math.max(0, tools.offsetTop - body.offsetTop - 4));
+      if (!all && fpListEl()) fpListEl().scrollTop = 0;
       return;
     }
     if (b.dataset.fp === 'hl') { setHighlight(!isHighlightOn()); return fpRender(); }
+    if (b.dataset.fp === 'findbar') { fpUi().fpFindBar = !fpFindBarOn(); saveRecords(); return fpRender(); }
     if (b.dataset.fp === 'fprev') return fpFindStep(-1);
     if (b.dataset.fp === 'fnext') return fpFindStep(1);
-    if (b.dataset.fp === 'edit') {
-      const isP = fp.tab === 'preset';
-      const e = (isP ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.pv);
-      if (!e) return;
-      fp.edit = { id: e.id, content: e.content, keys: isP ? ['', ''] : e.keys.slice() };
-      await fpRender();
-      body.querySelector('[data-fpedit]')?.focus();
-      return;
-    }
-    if (b.dataset.fp === 'ecancel') { fp.edit = null; return fpRender(); }
+    if (b.dataset.fp === 'ecancel') { const e = fpCurEntry(); if (e) fp.draft = { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() }; return fpRender(); }
     if (b.dataset.fp === 'esave') return fpEditSave();
-    if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; return fpRender(); }
-    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; await fpRender(); if (fp.dd) body.querySelector('[data-fpddq]')?.focus(); return; }
+    if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.keepScroll = false; return fpRender(); }
+    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
-      fp.book = b.dataset.book; fp.dd = false; fp.q.world = '';
+      fp.book = b.dataset.book; fp.dd = false; fp.q.world = ''; fp.keepScroll = false;
       fpUi().fpBook = fp.book; saveRecords();
       await fpLoadWorld(fp.book);
       return fpRender();
@@ -5299,17 +5295,23 @@
     else if (hit) status = `当前开关与方案「${hit}」一致`;
     else if (active && hasOwn(sc, active)) status = `比方案「${active}」改了 ${diffs.find(([n]) => n === active)[1]} 条`;
     else status = '当前开关和所有方案都不一样';
-    return `<label class="st-bs-fp-scs">方案<select data-fpsc class="${hit ? 'match' : ''}"${names.length ? '' : ' disabled'}>
+    // 自己画一个 V 箭头：别的插件把下拉框箭头样式去掉时也看得出这是下拉框
+    return `<label class="st-bs-fp-scs">方案<span class="st-bs-fp-selw"><select data-fpsc class="${hit ? 'match' : ''}"${names.length ? '' : ' disabled'}>
         ${hit ? '' : `<option value="" selected>${names.length ? '— 没有一致的方案 —' : '没有方案'}</option>`}
         ${names.map((n) => `<option value="${escapeHtml(n)}"${n === hit ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('')}
-      </select></label>
+      </select>${FP_ICON.chev}</span></label>
       <div class="st-bs-fp-status${hit ? ' ok' : ''}">${escapeHtml(status)}</div>`;
   }
+
+  const fpEyeBtn = (cls = '') => {
+    const hl = isHighlightOn();
+    return `<button type="button" class="st-bs-fp-eyeb${cls}${hl ? ' is-on' : ''}" data-fp="hl" title="${hl ? '关闭关键词高亮' : '打开关键词高亮'}" aria-label="${hl ? '关闭关键词高亮' : '打开关键词高亮'}" aria-pressed="${hl}">${hl ? FP_ICON.eye : EYE_CLOSED_SVG}</button>`;
+  };
 
   function fpTools(extra = '') {
     const t = fp.tab, f = fp.f[t];
     return `<div class="st-bs-fp-tools">${extra}
-      <label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpq placeholder="搜索条目或内容" value="${escapeHtml(fp.q[t])}" aria-label="搜索条目" autocomplete="off"></label>
+      <label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpq placeholder="搜索名字或内容" value="${escapeHtml(fp.q[t])}" aria-label="搜索条目" autocomplete="off">${fpEyeBtn()}</label>
       <div class="st-bs-fp-seg" role="group" aria-label="筛选">${[['all', '全部'], ['on', '开'], ['off', '关']].map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
     </div>`;
   }
@@ -5319,10 +5321,13 @@
     return (f === 'all' || (f === 'on') === e.on) && (!q || e.name.toLowerCase().includes(q) || e.content.toLowerCase().includes(q));
   };
 
+  // 列表页分两块：上面（目标、方案、搜索）固定；下面条目列表自己滚
+  const fpSplit = (top, list) => `<div class="st-bs-fp-top">${top}</div><div class="st-bs-fp-list">${list}</div>`;
+
   function fpPresetHtml() {
     const pname = getPresetName(), entries = fpPresetEntries();
-    if (!entries.length) return '<div class="st-bs-fp-empty">读不到预设条目。请确认 API 是「聊天补全」，并且预设已经加载好。</div>';
-    let h = `<div class="st-bs-fp-tgt">当前预设 <strong>${escapeHtml(pname)}</strong></div>${fpSchemeBlock('preset', pname, entries)}`;
+    if (!entries.length) return fpSplit('', '<div class="st-bs-fp-empty">读不到预设条目。请确认 API 是「聊天补全」，并且预设已经加载好。</div>');
+    const top = `<div class="st-bs-fp-tgt">当前预设 <strong>${escapeHtml(pname)}</strong></div>${fpSchemeBlock('preset', pname, entries)}`;
     // 分组按第一次出现的顺序排；没分组的连续条目各成一段「未分组」
     const blocks = [];
     entries.forEach((e) => {
@@ -5353,9 +5358,8 @@
     fp.groupKeys = keys;
     const allFolded = keys.length && keys.every((k) => fp.fold.has(`preset:${k}`));
     const foldBtn = keys.length ? `<button type="button" class="st-bs-fp-fa" data-fp="foldall" title="${allFolded ? '展开全部分组' : '折叠全部分组'}" aria-label="${allFolded ? '展开全部分组' : '折叠全部分组'}"><i class="fa-solid ${allFolded ? 'fa-angles-down' : 'fa-angles-up'}"></i></button>` : '';
-    h += fpTools(foldBtn) + list;
-    if (!any) h += '<div class="st-bs-fp-empty">没有符合条件的条目</div>';
-    return h;
+    if (!any) list += '<div class="st-bs-fp-empty">没有符合条件的条目</div>';
+    return fpSplit(top + fpTools(foldBtn), list);
   }
 
   const FP_USE = { g: '全局', c: '角色', t: '聊天' };
@@ -5380,57 +5384,56 @@
 
   async function fpWorldHtml() {
     const names = fpWorldNames();
-    if (!names.length) return '<div class="st-bs-fp-empty">还没有任何世界书。</div>';
+    if (!names.length) return fpSplit('', '<div class="st-bs-fp-empty">还没有任何世界书。</div>');
     fp.book = fpPickDefaultBook();
     if (!fp.world || fp.world.book !== fp.book) await fpLoadWorld(fp.book);
     const u = fpBookUses(fp.book), ch = fpCharFile(), ctx = getCtx();
-    let h = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${escapeHtml(fp.book)}</span><span class="st-bs-fp-tags">${fpTags(fp.book)}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
+    let top = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${escapeHtml(fp.book)}</span><span class="st-bs-fp-tags">${fpTags(fp.book)}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
     const btn = (k, label, disabled, title) => `<button type="button" class="st-bs-fp-bt" data-bind="${k}" aria-pressed="${Boolean(u[k])}"${disabled ? ' disabled' : ''}${title ? ` title="${escapeHtml(title)}"` : ''}>${u[k] ? FP_ICON.check : ''}${escapeHtml(label)}</button>`;
-    h += `<div class="st-bs-fp-bind" role="group" aria-label="把这本世界书挂到"><span class="st-bs-fp-bl">挂到</span>
+    top += `<div class="st-bs-fp-bind" role="group" aria-label="把这本世界书挂到"><span class="st-bs-fp-bl">挂到</span>
       ${btn('g', '全局')}
       ${btn('c', ch ? `角色「${ch.name}」` : '角色', !ch || u.c === 'primary', !ch ? '群聊或没选角色时不能挂到角色' : (u.c === 'primary' ? '这是角色卡自带的主世界书，请在角色卡里更换' : '挂成角色的附加世界书，不影响角色卡自带的主世界书'))}
       ${btn('t', '当前聊天', !ctx.chatId, !ctx.chatId ? '还没有打开聊天' : '一个聊天只能挂一本，挂新的会换掉旧的')}
     </div>`;
     const entries = fp.world?.entries || [];
-    h += fpSchemeBlock('world', fp.book, entries) + fpTools();
+    top += fpSchemeBlock('world', fp.book, entries) + fpTools();
     const shown = entries.filter(fpPass);
-    if (shown.length) h += `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div><div class="st-bs-fp-legend"><span><i class="st-bs-fp-dot t-c"></i>常驻</span><span><i class="st-bs-fp-dot t-t"></i>触发</span><span><i class="st-bs-fp-dot t-v"></i>向量化</span></div>`;
-    else h += `<div class="st-bs-fp-empty">${entries.length ? '没有符合条件的条目' : '这本世界书是空的'}</div>`;
-    return h;
+    const list = shown.length
+      ? `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div><div class="st-bs-fp-legend"><span><i class="st-bs-fp-dot t-c"></i>常驻</span><span><i class="st-bs-fp-dot t-t"></i>触发</span><span><i class="st-bs-fp-dot t-v"></i>向量化</span></div>`
+      : `<div class="st-bs-fp-empty">${entries.length ? '没有符合条件的条目' : '这本世界书是空的'}</div>`;
+    return fpSplit(top, list);
   }
 
+  const fpFindBarOn = () => fpUi().fpFindBar !== false;
+
+  // 预览：内容框本身就是编辑框；改了才出现「取消 / 保存」
   function fpPreviewHtml() {
     const isP = fp.tab === 'preset';
-    const e = (isP ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.pv);
+    const e = fpCurEntry();
     if (!e) return null;
+    if (!fp.draft || fp.draft.id !== e.id) fp.draft = { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() };
     const where = isP ? `${getPresetName()}${e.group ? ` · 「${e.group}」` : ''}` : `${fp.world.book} · ${{ c: '常驻', t: '触发', v: '向量化' }[e.type]}`;
-    const ed = fp.edit && fp.edit.id === e.id ? fp.edit : null, hl = isHighlightOn();
-    const canEdit = !(isP && e.marker);
-    let keys = '';
-    if (!isP && ed) {
-      keys = `<div class="st-bs-fp-kedit"><label><span>触发词</span><input type="text" data-fpkey="0" autocomplete="off" placeholder="用逗号隔开，全角逗号也行"></label>
+    const canEdit = !(isP && e.marker), fb = fpFindBarOn();
+    const keys = isP ? '' : `<div class="st-bs-fp-kedit"><label><span>触发词</span><input type="text" data-fpkey="0" autocomplete="off" placeholder="用逗号隔开，全角逗号也行"></label>
         <label><span>副触发词</span><input type="text" data-fpkey="1" autocomplete="off" placeholder="可留空"></label></div>`;
-    } else if (!isP && (e.keys[0] || e.keys[1])) {
-      keys = `<div class="st-bs-fp-keys"><span>触发词：</span>${escapeHtml(e.keys[0] || '（无）')}${e.keys[1] ? ` ｜ 副：${escapeHtml(e.keys[1])}` : ''}</div>`;
-    }
-    return { e, ed, html: `<div class="st-bs-fp-pv${ed ? ' editing' : ''}">
+    return { e, canEdit, html: `<div class="st-bs-fp-pv">
       <div class="st-bs-fp-pvtop">
       <div class="st-bs-fp-pvh"><h3 class="${e.on ? '' : 'off'}"></h3>
         <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled' : ''}><i></i></button></div>
       <div class="st-bs-fp-pvm">${escapeHtml(where)}</div>
       ${keys}
-      <div class="st-bs-fp-pvbar"><span>${ed ? '编辑内容' : '内容'}</span>
-        ${ed ? '' : `${canEdit ? `<button type="button" class="st-bs-sd-exp-btn" data-fp="edit" title="修改内容" aria-label="修改内容">${FP_ICON.pen}</button>` : ''}
-        <button type="button" class="st-bs-sd-exp-btn st-bs-fp-eye${hl ? ' is-on' : ''}" data-fp="hl" title="${hl ? '关闭关键词高亮' : '打开关键词高亮'}" aria-pressed="${hl}">${hl ? FP_ICON.eye : EYE_CLOSED_SVG}</button>
-        <button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button>`}
+      <div class="st-bs-fp-pvbar"><span>${canEdit ? '内容（可直接修改）' : '内容（这是酒馆的占位条目，不能改）'}</span>
+        <button type="button" class="st-bs-sd-exp-btn st-bs-fp-fbtn${fb ? ' is-on' : ''}" data-fp="findbar" title="${fb ? '收起查找' : '在内容里查找'}" aria-pressed="${fb}">${FP_ICON.search}</button>
+        <button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button>
         <button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距">${TEXT_SIZE_SVG}</button></div>
-      ${!ed && hl ? `<div class="st-bs-fp-find"><label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpfq placeholder="在内容里查找" aria-label="在内容里查找" autocomplete="off" enterkeyhint="search"></label>
+      ${fb ? `<div class="st-bs-fp-find"><label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" data-fpfq placeholder="在内容里查找" aria-label="在内容里查找" autocomplete="off" enterkeyhint="search"></label>
         <span class="st-bs-fp-fn" aria-live="polite"></span>
+        ${fpEyeBtn(' st-bs-fp-sq')}
         <button type="button" class="st-bs-fp-sq" data-fp="fprev" aria-label="上一个" title="上一个">${FP_ICON.up}</button>
         <button type="button" class="st-bs-fp-sq" data-fp="fnext" aria-label="下一个" title="下一个">${FP_ICON.down}</button></div>` : ''}
       </div>
-      ${ed ? '<textarea class="st-bs-fp-pvc st-bs-fp-ta" data-fpedit aria-label="条目内容" spellcheck="false"></textarea>' : '<div class="st-bs-fp-pvc"></div>'}
-      ${ed ? `<div class="st-bs-fp-edbar">${isP ? '<span>保存时会一并点酒馆的「保存预设」</span>' : '<span>保存后直接写进世界书</span>'}<button type="button" class="st-bs-fp-btn" data-fp="ecancel">取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave">保存</button></div>` : ''}
+      <div class="st-bs-fp-pvc" data-fpedit aria-label="条目内容" spellcheck="false"></div>
+      <div class="st-bs-fp-edbar"><span>${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}</span><button type="button" class="st-bs-fp-btn" data-fp="ecancel">取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave">保存</button></div>
       </div>` };
   }
 
@@ -5442,10 +5445,10 @@
   function fpFind(scroll) {
     const box = fpHl.box;
     if (!box || !box.isConnected) return;
-    fpHl.obs?.disconnect();
     fpUnmark(box);
-    const q = fp.fq.trim().toLowerCase();
+    const q = fp.fq.trim().toLowerCase(), hl = isHighlightOn();
     const marks = [];
+    let total = 0;
     if (q) {
       const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
       const nodes = [];
@@ -5457,6 +5460,7 @@
         const frag = document.createDocumentFragment();
         let i = 0;
         for (; at !== -1; at = lower.indexOf(q, i)) {
+          total++;
           if (at > i) frag.appendChild(document.createTextNode(text.slice(i, at)));
           const m = document.createElement('mark');
           m.className = 'st-bs-hl';
@@ -5465,45 +5469,88 @@
           i = at + q.length;
         }
         if (i < text.length) frag.appendChild(document.createTextNode(text.slice(i)));
-        node.replaceWith(frag);
+        if (hl) node.replaceWith(frag);
       });
     }
-    const n = marks.length;
+    const n = total;
     if (fp.fi >= n) fp.fi = 0;
     if (fp.fi < 0) fp.fi = n ? n - 1 : 0;
-    const cur = marks[fp.fi];
+    const cur = hl ? marks[fp.fi] : null;
     cur?.classList.add('cur');
-    const cnt = box.closest('.st-bs-fp-pv')?.querySelector('.st-bs-fp-fn');
-    if (cnt) cnt.textContent = q ? (n ? `${fp.fi + 1} / ${n}` : '0 / 0') : '';
-    box.closest('.st-bs-fp-pv')?.querySelectorAll('[data-fp="fprev"],[data-fp="fnext"]').forEach((b) => { b.disabled = !n; });
+    const pv = box.closest('.st-bs-fp-pv');
+    const cnt = pv?.querySelector('.st-bs-fp-fn');
+    if (cnt) cnt.textContent = q ? (n ? (hl ? `${fp.fi + 1} / ${n}` : `共 ${n}`) : '0 / 0') : '';
+    pv?.querySelectorAll('[data-fp="fprev"],[data-fp="fnext"]').forEach((b) => { b.disabled = !n || !hl; });
     if (cur && scroll) box.scrollTop = Math.max(0, cur.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientHeight / 3);
-    fpHl.obs?.observe(box, { childList: true, characterData: true });
   }
   function fpFindStep(d) { fp.fi += d; fpFind(true); }
 
-  async function fpEditDirty() {
-    if (!fp.edit) return false;
-    const isP = fp.tab === 'preset';
-    const e = (isP ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.edit.id);
+  // 可编辑框里读纯文本（高亮标记不算）
+  const fpReadBox = (box) => (box.innerText ?? box.textContent ?? '').replace(/\r/g, '');
+  function fpDirty() {
+    const d = fp.draft, e = d && fpCurEntry();
     if (!e) return false;
-    return e.content !== fp.edit.content || (!isP && (e.keys[0] !== fp.edit.keys[0] || e.keys[1] !== fp.edit.keys[1]));
+    return d.content !== e.content || (fp.tab === 'world' && (d.keys[0] !== e.keys[0] || d.keys[1] !== e.keys[1]));
+  }
+  function fpDirtyBar() {
+    document.querySelector('#st-bs-fp .st-bs-fp-pv')?.classList.toggle('dirty', fpDirty());
   }
 
   async function fpEditSave() {
-    const ed = fp.edit;
-    if (!ed) return;
+    const d = fp.draft, e = fpCurEntry();
+    if (!d || !e) return;
     const isP = fp.tab === 'preset';
     let ok;
-    if (isP) ok = await fpSavePreset(ed.id, ed.content);
+    if (isP) ok = await fpSavePreset(d.id, d.content);
     else {
-      const e = (fp.world?.entries || []).find((x) => x.id === ed.id);
-      ok = await fpSaveWorld(ed.id, ed.content, ed.keys.map(fpHalfComma), e ? e.keys : ['', '']);
+      ok = await fpSaveWorld(d.id, d.content, d.keys.map(fpHalfComma), e.keys);
       if (ok) await fpLoadWorld(fp.world.book);
     }
     if (!ok) return;
-    fp.edit = null;
+    fp.draft = null;
     await fpRender();
-    if (isP) setTimeout(() => { if (fp.view === 'preview' && !fp.edit) fpRender(); }, 900);
+    if (isP) setTimeout(() => { if (fp.view === 'preview' && !fpDirty()) fpRender(); }, 900);
+  }
+
+  function fpMountPreview(body, r) {
+    const box = body.querySelector('.st-bs-fp-pvc');
+    body.querySelector('h3').textContent = r.e.name;
+    box.textContent = fp.draft.content;
+    body.querySelectorAll('[data-fpkey]').forEach((inp) => { inp.value = fp.draft.keys[Number(inp.dataset.fpkey)] || ''; });
+    const setEditable = (on) => {
+      if (!on) { box.removeAttribute('contenteditable'); return; }
+      try { box.contentEditable = 'plaintext-only'; } catch (_) { box.contentEditable = 'true'; }
+      if (box.contentEditable !== 'plaintext-only') box.contentEditable = 'true';
+    };
+    setEditable(r.canEdit);
+    // 只能粘贴纯文本
+    box.addEventListener('paste', (ev) => {
+      if (box.contentEditable !== 'true') return;
+      ev.preventDefault();
+      document.execCommand('insertText', false, ev.clipboardData?.getData('text/plain') || '');
+    });
+    mountPvSettings(body.querySelector('.st-bs-pv-gear'), body.querySelector('.st-bs-fp-pvbar'), box);
+    const tr = body.querySelector('.st-bs-pv-tr');
+    if (tr) {
+      // 有没保存的改动时先别翻译，免得译文盖住改动
+      tr.addEventListener('click', (ev) => {
+        if (fpDirty() && !tr.classList.contains('is-on')) { ev.stopImmediatePropagation(); notify('info', '先保存或取消修改，再翻译'); return; }
+        const wait = () => {
+          if (!tr.isConnected) return;
+          if (tr.classList.contains('is-busy')) { setTimeout(wait, 150); return; }
+          const translated = tr.classList.contains('is-on');
+          setEditable(r.canEdit && !translated);
+          fp.fi = 0; fpFind(false);
+        };
+        setTimeout(wait, 50);
+      }, true);
+    }
+    mountPvTranslate(tr, box, fp.draft.content);
+    fpHl.box = box;
+    const fin = body.querySelector('[data-fpfq]');
+    if (fin) fin.value = fp.fq;
+    if (fin && fp.fq.trim()) fpFind(true);
+    fpDirtyBar();
   }
 
   async function fpRender() {
@@ -5522,40 +5569,33 @@
     const act = document.activeElement;
     const focusKey = act && body.contains(act) ? (act.dataset.fpq != null ? '[data-fpq]' : act.dataset.fpddq != null ? '[data-fpddq]' : act.dataset.fpfq != null ? '[data-fpfq]' : null) : null;
     const caret = focusKey ? act.selectionStart : null;
+    const refocus = () => {
+      if (!focusKey) return;
+      const el = body.querySelector(focusKey);
+      if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch (_) { /* 不支持就算了 */ } }
+    };
 
     if (pv) {
       const r = fpPreviewHtml();
       if (!r) { fp.view = 'list'; return fpRender(); }
-      fpHl.obs?.disconnect(); fpHl.box = null;
+      fpHl.box = null;
       body.classList.add('pvmode');
       body.innerHTML = r.html;
-      body.querySelector('h3').textContent = r.e.name;
-      const box = body.querySelector('.st-bs-fp-pvc');
-      mountPvSettings(body.querySelector('.st-bs-pv-gear'), body.querySelector('.st-bs-fp-pvbar'), box);
-      if (r.ed) {
-        box.value = r.ed.content;
-        body.querySelectorAll('[data-fpkey]').forEach((inp) => { inp.value = r.ed.keys[Number(inp.dataset.fpkey)]; });
-        return;
-      }
-      if (r.e.content) box.textContent = r.e.content; else box.innerHTML = '<span style="opacity:.6">（空）</span>';
-      mountPvTranslate(body.querySelector('.st-bs-pv-tr'), box, r.e.content);
-      const fin = body.querySelector('[data-fpfq]');
-      if (fin) {
-        fin.value = fp.fq;
-        fpHl.box = box;
-        // 翻译会整段换掉内容，换完重新标一遍
-        fpHl.obs = new MutationObserver(() => { fp.fi = 0; fpFind(false); });
-        fpFind(true);
-        if (focusKey === '[data-fpfq]') { fin.focus(); try { fin.setSelectionRange(caret, caret); } catch (_) { /* 不支持就算了 */ } }
-      }
+      fpMountPreview(body, r);
+      refocus();
       return;
     }
     const html = fp.tab === 'preset' ? fpPresetHtml() : await fpWorldHtml();
     if (seq !== fp.renderSeq) return; // 期间又触发了一次渲染，用新的
-    fpHl.obs?.disconnect(); fpHl.box = null;
+    // 同一页里刷新（点开关、折叠等）保持列表滚动位置
+    const old = fpListEl(), keep = fp.keepScroll !== false && old ? old.scrollTop : 0;
+    fp.keepScroll = true;
+    fpHl.box = null;
     body.classList.remove('pvmode');
     body.innerHTML = html;
-    if (focusKey) { const el = body.querySelector(focusKey); if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch (_) { /* 不支持就算了 */ } } }
+    const list = fpListEl();
+    if (list) list.scrollTop = keep;
+    refocus();
   }
 
   function fpOpen({ fromPill = false } = {}) {
