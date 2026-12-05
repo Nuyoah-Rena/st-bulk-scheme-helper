@@ -61,9 +61,15 @@
     }).filter((x) => x.id);
   }
 
+  // 读写世界书的接口：优先用模块里的，拿不到就用酒馆 context 里的
+  const wiApi = () => ({
+    load: wiMod?.loadWorldInfo || getCtx().loadWorldInfo,
+    save: wiMod?.saveWorldInfo || getCtx().saveWorldInfo,
+  });
+
   async function readCurrentEntries(mode, targetName) {
     if (mode === 'preset') return readPresetEntriesSync();
-    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const { load: loadWI } = wiApi();
     if (loadWI && targetName) {
       const data = await loadWI(targetName);
       if (data?.entries) {
@@ -934,7 +940,7 @@
       (store.presetSchemes[targetName] ||= {})[schemeName] = snap;
       store.activePresetScheme[targetName] = schemeName;
     } else {
-      const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+      const { load: loadWI } = wiApi();
       const data = loadWI ? await loadWI(targetName) : null;
       if (data?.entries) {
         Object.entries(data.entries).forEach(([u, e]) => { snap[String(u)] = !Boolean(e.disable); });
@@ -1377,8 +1383,7 @@
       if (sc) setTimeout(() => { sc.scrollTop = prev; }, 50);
       if (state.preset.bulk) setTimeout(() => injectCheckboxes('preset'), 60);
     } else {
-      const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
-      const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+      const { load: loadWI, save: saveWI } = wiApi();
       if (loadWI && saveWI) {
         const sc = document.querySelector('#WorldInfo') || document.querySelector('#world_popup');
         const prev = sc ? sc.scrollTop : 0;
@@ -1433,8 +1438,7 @@
     } else {
       const book = getWorldName();
       if (!book) return notify('warning', '请先选择一个世界书');
-      const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
-      const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+      const { load: loadWI, save: saveWI } = wiApi();
       if (!loadWI || !saveWI) return notify('error', '无法访问世界书接口');
       const sc = document.querySelector('#WorldInfo') || document.querySelector('#world_popup');
       const prev = sc ? sc.scrollTop : 0;
@@ -1464,7 +1468,7 @@
     } else {
       const book = getWorldName();
       if (!book) return notify('warning', '请先选择一个世界书');
-      const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+      const { load: loadWI } = wiApi();
       const data = loadWI ? await loadWI(book) : null;
       const entries = {}; let c = 0;
       ids.forEach((u) => { if (data?.entries?.[u]) { entries[u] = data.entries[u]; c++; } });
@@ -1502,8 +1506,7 @@
     } else {
       const book = getWorldName();
       if (!book) return notify('warning', '请先选择一个世界书');
-      const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
-      const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+      const { load: loadWI, save: saveWI } = wiApi();
       if (!loadWI || !saveWI) return notify('error', '无法访问世界书接口');
       const sc = document.querySelector('#WorldInfo') || document.querySelector('#world_popup');
       const prev = sc ? sc.scrollTop : 0;
@@ -2307,6 +2310,19 @@
     return map;
   }
 
+  // 已有的 🌈 副本：原名 → 条目 id
+  function rainbowMap(order, nameOf) {
+    const m = new Map();
+    order.forEach((o) => { const n = nameOf(o.identifier); if (n && isRainbowName(n)) m.set(stripRainbow(n), o.identifier); });
+    return m;
+  }
+  // 作者条目：名字（规范化后）→ 第一个同名条目的 id
+  function authorNameMap(order, nameOf) {
+    const m = new Map();
+    order.forEach((o) => { const n = normName(nameOf(o.identifier)); if (n && !m.has(n)) m.set(n, o.identifier); });
+    return m;
+  }
+
   function buildMergePlan({ oldPrompts, oldOrder, oldExt, newPrompts, newOrder, newExt, records, insertedIds, merged }) {
     const GPK = '__baibaiGroupPower__';
     const inserted = new Set(insertedIds || []);
@@ -2319,11 +2335,9 @@
     const oldIndex = new Map(oldOrder.map((o, i) => [o.identifier, i]));
     const oldIdByName = new Map();
     oldOrder.forEach((o) => { const n = stripRainbow(oldById.get(o.identifier)?.name); if (n && !oldIdByName.has(n)) oldIdByName.set(n, o.identifier); });
-    const authorIdByName = new Map();
-    authorOrder.forEach((o) => { const n = normName(newById.get(o.identifier)?.name); if (n && !authorIdByName.has(n)) authorIdByName.set(n, o.identifier); });
+    const authorIdByName = authorNameMap(authorOrder, (id) => newById.get(id)?.name);
     const newIdSet = new Set(newOrder.map((o) => o.identifier));
-    const existingRainbow = new Map();
-    newOrder.forEach((o) => { const p = newById.get(o.identifier); if (p && isRainbowName(p.name)) existingRainbow.set(stripRainbow(p.name), o.identifier); });
+    const existingRainbow = rainbowMap(newOrder, (id) => newById.get(id)?.name);
 
     // 1. 开关：作者条目里对上的照搬旧版，作者新加的一律关；我们插入过的不动
     const toggles = new Map();
@@ -3877,10 +3891,8 @@
     const prompts = pm.serviceSettings.prompts;
     const inserted = new Set(ext.insertedIds || []);
     const idSet = new Set(order.map((o) => o.identifier));
-    const existingRainbow = new Map();
-    order.forEach((o) => { const p = pm.getPromptById(o.identifier); if (p && isRainbowName(p.name)) existingRainbow.set(stripRainbow(p.name), o.identifier); });
-    const authorIdByName = new Map();
-    order.forEach((o) => { if (inserted.has(o.identifier)) return; const n = normName(pm.getPromptById(o.identifier)?.name); if (n && !authorIdByName.has(n)) authorIdByName.set(n, o.identifier); });
+    const existingRainbow = rainbowMap(order, (id) => pm.getPromptById(id)?.name);
+    const authorIdByName = authorNameMap(order.filter((o) => !inserted.has(o.identifier)), (id) => pm.getPromptById(id)?.name);
 
     const rainbowItems = [], orphanItems = [], skipped = [];
     records.forEach((r) => {
@@ -4132,7 +4144,7 @@
     if (!ids.length) return notify('warning', '请先勾选要存底的条目');
     const book = getWorldName();
     if (!book) return notify('warning', '请先在上方选择一本世界书');
-    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const { load: loadWI } = wiApi();
     const data = loadWI ? await loadWI(book) : null;
     if (!data?.entries) return notify('error', '无法读取当前世界书');
     const records = getRecords('world'), rg = getRecordGroupStore('world');
@@ -4199,8 +4211,7 @@
     if (!names.length) return notify('warning', '请先选择要放进来的记录（点卡片，或点「全选」）');
     const book = getWorldName();
     if (!book) return notify('warning', '请先在上方选择一本世界书');
-    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
-    const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+    const { load: loadWI, save: saveWI } = wiApi();
     if (!loadWI || !saveWI) return notify('error', '无法访问世界书接口');
     const data = await loadWI(book);
     if (!data?.entries) return notify('error', '无法读取当前世界书');
@@ -4857,8 +4868,6 @@
     search: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
     check: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     pill: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="3"/><rect x="3" y="13" width="18" height="6" rx="3"/></svg>',
-    pen: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
-    eye: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
     // 追尾旋转刷新键（弧线 pathLength=100，方便做「尾巴追上来」的虚线动画）
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="fp-rf-g"><path class="fp-rf-arc" d="M20 12a8 8 0 1 1-2.34-5.66" pathLength="100"/><path d="M20 4v4.5h-4.5"/></g></svg>',
     fold: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="fp-fa-g"><path class="c1" d="M7 11.5L12 6.5L17 11.5"/><path class="c2" d="M7 17.5L12 12.5L17 17.5"/></g></svg>',
@@ -4928,7 +4937,7 @@
 
   const fpWorldType = (e) => (e.constant ? 'c' : (e.vectorized ? 'v' : 't'));
   async function fpLoadWorld(book) {
-    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const { load: loadWI } = wiApi();
     const data = book && loadWI ? await loadWI(book) : null;
     const entries = Object.entries(data?.entries || {}).map(([uid, e]) => ({
       id: String(uid),
@@ -4985,8 +4994,7 @@
 
   async function fpToggleWorld(id, on) {
     const book = fp.world?.book;
-    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
-    const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+    const { load: loadWI, save: saveWI } = wiApi();
     if (!book || !loadWI || !saveWI) return notify('error', '无法访问世界书接口');
     const data = await loadWI(book);
     const e = data?.entries?.[id];
@@ -5018,8 +5026,7 @@
 
   async function fpSaveWorld(id, content, keys, origKeys) {
     const book = fp.world?.book;
-    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
-    const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+    const { load: loadWI, save: saveWI } = wiApi();
     if (!book || !loadWI || !saveWI) return notify('error', '无法访问世界书接口'), false;
     const data = await loadWI(book);
     const e = data?.entries?.[id];

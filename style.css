@@ -948,6 +948,9 @@ html.st-bs-no-select * {
   padding: 4px 0;
   font-size: 13px;
   line-height: 1.35;
+  cursor: pointer;
+  border-radius: 6px;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .st-bs-sd-item + .st-bs-sd-item {
@@ -1388,9 +1391,11 @@ mark.st-bs-hl {
 .st-bs-record-name {
   font-size: 13.5px;
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
 .st-bs-record-meta {
@@ -1683,7 +1688,12 @@ mark.st-bs-hl {
   padding: 3px 4px 3px 8px;
   border-radius: 10px;
   border: 1px solid rgba(155, 107, 120, 0.32);
-  background: rgba(155, 107, 120, 0.12);
+  /* 吸顶：滑动时粘在列表最上面，滑到下一组时被顶走；用不透明底色，下面的条目不会透出来 */
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #f3e6ea;
   color: #5b3f48;
   font-size: 13.5px;
   font-weight: 700;
@@ -1757,8 +1767,11 @@ mark.st-bs-hl {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-left: 6px;
-  border-left: 2px solid rgba(155, 107, 120, 0.22);
+  /* 组内条目单独包进一个四角圆角的浅色框 */
+  padding: 6px;
+  border: 1px solid rgba(155, 107, 120, 0.28);
+  border-radius: 12px;
+  background: rgba(155, 107, 120, 0.04);
 }
 
 .st-bs-rg-empty {
@@ -1819,27 +1832,9 @@ mark.st-bs-hl {
 }
 
 /* ===== 记录表：分组标题吸顶 + 组内条目圆角框 / 记录方案弹窗加宽（stbs-fix4） ===== */
-/* 分组标题（胶囊条）样子不变，只是吸顶：滑动时粘在列表最上面，滑到下一组时被顶走。
-   原来的半透明底色换成看起来一样的不透明色，吸顶时下面的条目不会透出来 */
-.st-bs-rg-head {
-  position: -webkit-sticky;
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: #f3e6ea;
-}
-
 /* 吸顶标题只在列表内部分层，不会盖到弹出的小窗上 */
 .st-bs-record-list {
   isolation: isolate;
-}
-
-/* 组内条目单独包进一个四角圆角的浅色框 */
-.st-bs-rg-body {
-  padding: 6px;
-  border: 1px solid rgba(155, 107, 120, 0.28);
-  border-radius: 12px;
-  background: rgba(155, 107, 120, 0.04);
 }
 
 /* 记录方案弹窗（含里面的全文预览）加宽到和记录表一样 */
@@ -1893,12 +1888,6 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 
 .st-bs-sd-wrap > * {
   flex-shrink: 0;
-}
-
-.st-bs-sd-item {
-  cursor: pointer;
-  border-radius: 6px;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .st-bs-sd-item:active {
@@ -2082,14 +2071,6 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 }
 
 /* ===== 记录卡片长名字两行 / 预设里已删除 / 方案详情 +N −N（stbs-rec-names） ===== */
-.st-bs-record-name {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1.4;
-}
-
 .st-bs-record-name.is-cut > span {
   display: block;
   overflow: hidden;
