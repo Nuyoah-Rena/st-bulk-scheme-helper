@@ -5079,12 +5079,9 @@
       <div class="st-bs-fp-hd"><span class="st-bs-fp-grip"></span>
         <button type="button" class="st-bs-fp-sq" data-fp="back" aria-label="返回列表" hidden>${FP_ICON.back}</button>
         <div class="st-bs-fp-title">开关方案</div>
+        <button type="button" class="st-bs-fp-seg2" data-fp="tabsw" role="switch" aria-checked="false" aria-label="切换预设 / 世界书" title="切换预设 / 世界书"><i class="st-bs-fp-seg2-thumb" aria-hidden="true"></i><span data-side="preset">预设</span><span data-side="world">世界书</span></button>
         <button type="button" class="st-bs-fp-sq" data-fp="min" aria-label="缩小成胶囊" title="缩小">${FP_ICON.min}</button>
         <button type="button" class="st-bs-fp-sq" data-fp="close" aria-label="关闭面板" title="关闭">${FP_ICON.close}</button>
-      </div>
-      <div class="st-bs-fp-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="preset">预设</button>
-        <button type="button" role="tab" data-tab="world">世界书</button>
       </div>
       <div class="st-bs-fp-body"></div>
       <div class="st-bs-fp-foot"><span>预设有改动，还没保存</span>
@@ -5189,7 +5186,7 @@
       }
       if (act === 'save') { document.getElementById('update_oai_preset')?.click(); setTimeout(fpRender, 900); return; }
       if (act === 'undo') { fpUndoPreset(); return fpRender(); }
-      if (b.dataset.tab) { fp.tab = b.dataset.tab; fp.view = 'list'; fp.dd = false; fp.scdd = false; fp.pdd = false; fp.scnew = false; fp.scUndo = null; fp.keepScroll = false; fpRender(); return; }
+      if (act === 'tabsw') { fp.tab = fp.tab === 'preset' ? 'world' : 'preset'; fp.view = 'list'; fp.dd = false; fp.scdd = false; fp.pdd = false; fp.scnew = false; fp.scUndo = null; fp.keepScroll = false; fpRender(); return; }
       fpBodyClick(b);
     });
     const body = win.querySelector('.st-bs-fp-body');
@@ -5701,8 +5698,11 @@
     const pv = fp.view === 'preview';
     win.querySelector('[data-fp="back"]').hidden = !pv;
     win.querySelector('.st-bs-fp-title').textContent = pv ? '条目预览' : '开关方案';
-    win.querySelector('.st-bs-fp-tabs').hidden = pv;
-    win.querySelectorAll('.st-bs-fp-tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === fp.tab)));
+    win.dataset.tab = fp.tab;
+    const sw = win.querySelector('.st-bs-fp-seg2');
+    sw.hidden = pv;
+    sw.setAttribute('aria-checked', String(fp.tab === 'world'));
+    sw.title = fp.tab === 'preset' ? '现在是预设，点一下切到世界书' : '现在是世界书，点一下切到预设';
     const diff = fp.tab === 'preset' && !pv ? fpPresetDiff() : null;
     win.querySelector('.st-bs-fp-foot').classList.toggle('on', Boolean(diff && diff.length));
 

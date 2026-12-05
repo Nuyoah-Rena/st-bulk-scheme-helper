@@ -2184,9 +2184,14 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-sq { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; padding: 0; }
 .st-bs-fp-sq:hover { background: var(--fp-soft); }
 
-.st-bs-fp-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 8px 10px 0; }
-.st-bs-fp-tabs button { min-height: 38px; border: 1px solid var(--fp-line); border-radius: 9px; background: none; font-size: 14px; }
-.st-bs-fp-tabs button[aria-selected="true"] { background: var(--fp-acc); border-color: transparent; color: var(--fp-bg); font-weight: 600; }
+/* 标题栏的「预设 / 世界书」胶囊开关：实心小胶囊推到右边 = 预设页（左边「预设」亮），推到左边 = 世界书页 */
+.st-bs-fp-seg2 { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; align-items: center; width: 104px; height: 30px; padding: 0; border: 1px solid var(--fp-line); border-radius: 15px; background: var(--fp-soft); font-size: 12.5px; line-height: 1; overflow: hidden; }
+.st-bs-fp-seg2 span { position: relative; z-index: 1; text-align: center; white-space: nowrap; color: transparent; text-shadow: none; transition: color 0.2s; }
+.st-bs-fp-seg2-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 13px; background: var(--fp-acc); transition: transform 0.2s; }
+.st-bs-fp[data-tab="preset"] .st-bs-fp-seg2-thumb { transform: translateX(100%); }
+.st-bs-fp[data-tab="preset"] .st-bs-fp-seg2 [data-side="preset"],
+.st-bs-fp[data-tab="world"] .st-bs-fp-seg2 [data-side="world"] { color: var(--fp-acc); font-weight: 600; }
+.st-bs-fp-body { padding-top: 10px; }
 
 .st-bs-fp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 10px 10px 0; }
 /* 上面（目标、方案、搜索、折叠键）固定，只有条目列表滚 */
@@ -2362,5 +2367,5 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-pill.open { display: flex; }
 
 @media (prefers-reduced-motion: reduce) {
-  .st-bs-fp *, .st-bs-fp-pill { transition: none !important; }
+  .st-bs-fp *, .st-bs-fp-pill, .st-bs-fp-seg2-thumb { transition: none !important; }
 }
