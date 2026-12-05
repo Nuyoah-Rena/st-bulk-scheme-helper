@@ -4737,7 +4737,20 @@
     if (changed) saveRecords();
   }
 
+  // 酒馆世界书编辑页的触发词框：输入 / 粘贴全角逗号「，」时换成半角，让酒馆照常分词
+  function bindWorldKeyComma() {
+    document.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!(t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) || !t.value.includes('，')) return;
+      if (!t.closest('.world_entry') || !(t.matches('.select2-search__field, textarea[name="key"], textarea[name="keysecondary"]'))) return;
+      const c = t.selectionStart;
+      t.value = fpHalfComma(t.value);
+      try { t.setSelectionRange(c, c); } catch (_) { /* 无所谓 */ }
+    }, true);
+  }
+
   function bindEvents() {
+    bindWorldKeyComma();
     let pt = null, wt = null;
     const pRoot = document.querySelector('#completion_prompt_manager');
     if (pRoot) new MutationObserver(() => {
@@ -4816,6 +4829,10 @@
       if (ctx.event_types.PRESET_CHANGED) ctx.eventSource.on(ctx.event_types.PRESET_CHANGED, sync);
       if (ctx.event_types.CHAT_CHANGED) ctx.eventSource.on(ctx.event_types.CHAT_CHANGED, (cid) => scheduleChatBindApply(cid));
       if (ctx.event_types.CHARACTER_RENAMED) ctx.eventSource.on(ctx.event_types.CHARACTER_RENAMED, (oldAvatar, newAvatar) => migrateChatBindings(oldAvatar, newAvatar));
+      // 开关方案面板：别处改了就跟着刷新
+      [['OAI_PRESET_CHANGED_AFTER', false], ['SETTINGS_UPDATED', false], ['WORLDINFO_SETTINGS_UPDATED', false], ['CHAT_CHANGED', true], ['WORLDINFO_UPDATED', true]].forEach(([ev, reload]) => {
+        if (ctx.event_types[ev]) ctx.eventSource.on(ctx.event_types[ev], () => fpRefreshSoon(reload));
+      });
     }
 
     setInterval(() => { if (state.preset.bulk || state.world.bulk) updateDockUI(); }, 450);
@@ -4829,6 +4846,1082 @@
     }, 400);
   }
 
+  /* ================== 开关方案悬浮面板（魔杖菜单 → 开关方案面板） ================== */
+  // 颜色全用酒馆主题变量；尺寸上下限写死，最大也留出屏幕边，标题栏和关闭键永远点得到
+  const FP_LIM = { minW: 280, maxW: 600, minH: 320, maxH: 760 };
+  const FP_ICON = {
+    back: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    min: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    search: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    pill: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="6" rx="3"/><rect x="3" y="13" width="18" height="6" rx="3"/></svg>',
+    pen: '<svg viewBox="0 0 24 24" width="1.1em" height="1.1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    // 追尾旋转刷新键（弧线 pathLength=100，方便做「尾巴追上来」的虚线动画）
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="fp-rf-g"><path class="fp-rf-arc" d="M20 12a8 8 0 1 1-2.34-5.66" pathLength="100"/><path d="M20 4v4.5h-4.5"/></g></svg>',
+    fold: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="fp-fa-g"><path class="c1" d="M7 11.5L12 6.5L17 11.5"/><path class="c2" d="M7 17.5L12 12.5L17 17.5"/></g></svg>',
+    mag: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+    eye17: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    // 闭眼：开口朝上的弧线 + 向下的睫毛
+    eyeOff: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10Q12 20 21 10"/><path d="M5.2 12.2L3.4 14.5M8.2 14.2L7 17.2M12 15.1v3.4M15.8 14.2L17 17.2M18.8 12.2L20.6 14.5"/></svg>',
+    plusB: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    x: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
+    down: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+  };
+  // 筛选球图标：全部 = 半月明暗，开 = 太阳，关 = 弯月
+  const FP_PHASE = {
+    all: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" stroke="none"/></svg>',
+    on: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18"/></svg>',
+    off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 13.8A7.5 7.5 0 0 1 10.2 4.5a7.5 7.5 0 1 0 9.3 9.3z"/></svg>',
+  };
+  const fp = {
+    tab: 'preset', book: null, view: 'list', pv: null, scroll: 0, dd: false, ddq: '',
+    q: { preset: '', world: '' }, f: { preset: 'all', world: 'all' }, fold: new Set(),
+    world: null, // { book, entries: [...] } 当前这本世界书读出来的条目
+    renderSeq: 0, scdd: false, scq: '', scnew: false, scUndo: null, pdd: false, pddq: '',
+    draft: null, // 预览里的内容草稿：{ id, content, keys: [主, 副] }
+    keepScroll: true,
+    fq: '', fi: 0, // 预览里的查找词、当前第几个
+    so: { preset: false, world: false }, // 搜索胶囊是否展开（每页各记各的）
+    fpk: { preset: false, world: false }, // 这一页选过筛选没有（没选过筛选球显示「+」）
+    anim: null, // 重画后要接着播的动画：{ sel, t, ms }
+  };
+  const fpHl = { box: null };
+  // 全角逗号一律当半角用（世界书触发词）
+  const fpHalfComma = (s) => String(s ?? '').replace(/，/g, ',');
+  const fpUi = () => { const s = getRawStore(); s.ui ||= {}; return s.ui; };
+
+  /* ----- 读数据 ----- */
+  function fpPresetEntries() {
+    const pm = getPM(), order = getPresetOrder();
+    if (!pm || !Array.isArray(order)) return [];
+    const prompts = pm.serviceSettings?.prompts || [];
+    const byId = new Map(prompts.map((p) => [p.identifier, p]));
+    const groups = openaiMod?.oai_settings?.extensions?.baibaiToolkit?.presetPromptGroups;
+    return order.filter((o) => o?.identifier && byId.has(o.identifier)).map((o) => {
+      const p = byId.get(o.identifier);
+      const gid = groups?.prompts?.[o.identifier]?.groupId || '';
+      return {
+        id: o.identifier,
+        name: String(p.name ?? '').trim() || o.identifier,
+        content: String(p.content ?? ''),
+        on: o.enabled !== false,
+        locked: typeof pm.isPromptToggleAllowed === 'function' ? !pm.isPromptToggleAllowed(p) : false,
+        marker: Boolean(p.marker),
+        gid,
+        group: gid ? ((groups.groups || []).find((g) => g.id === gid)?.name || '') : '',
+      };
+    });
+  }
+
+  // 和「已保存的那一份预设」比，开关有没有改
+  function fpPresetDiff() {
+    const pm = getPM(), saved = getSavedPresetCopy(getPresetName(), pm), order = getPresetOrder();
+    if (!saved || !Array.isArray(order)) return null;
+    const was = new Map(saved.order.map((o) => [o.identifier, o.enabled !== false]));
+    return order.filter((o) => was.has(o.identifier) && was.get(o.identifier) !== (o.enabled !== false)).map((o) => o.identifier);
+  }
+
+  const fpWorldType = (e) => (e.constant ? 'c' : (e.vectorized ? 'v' : 't'));
+  async function fpLoadWorld(book) {
+    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const data = book && loadWI ? await loadWI(book) : null;
+    const entries = Object.entries(data?.entries || {}).map(([uid, e]) => ({
+      id: String(uid),
+      name: String(e.comment || '').trim() || (Array.isArray(e.key) ? e.key.join(', ') : '') || `#${uid}`,
+      content: String(e.content ?? ''),
+      keys: [(Array.isArray(e.key) ? e.key : []).join(', '), (Array.isArray(e.keysecondary) ? e.keysecondary : []).join(', ')],
+      on: !e.disable,
+      type: fpWorldType(e),
+      order: Number(e.displayIndex ?? e.order ?? uid),
+    })).sort((a, b) => a.order - b.order);
+    fp.world = { book, entries };
+    return fp.world;
+  }
+
+  const fpWorldNames = () => (Array.isArray(wiMod?.world_names) ? wiMod.world_names.slice() : []);
+  const fpCharFile = () => {
+    const ctx = getCtx();
+    if (ctx.groupId || ctx.characterId === undefined || ctx.characterId === null) return null;
+    const av = ctx.characters?.[ctx.characterId]?.avatar;
+    return av ? { avatar: av, file: av.replace(/\.[^/.]+$/, ''), name: ctx.characters[ctx.characterId].name } : null;
+  };
+  // 这本书挂在哪里：g 全局 / c 角色（primary 表示是角色卡自带的主世界书）/ t 当前聊天
+  function fpBookUses(book) {
+    const ctx = getCtx(), u = {};
+    if ((wiMod?.selected_world_info || []).includes(book)) u.g = true;
+    const ch = fpCharFile();
+    if (ch) {
+      const primary = ctx.characters[ctx.characterId]?.data?.extensions?.world;
+      if (primary === book) u.c = 'primary';
+      else if ((wiMod?.world_info?.charLore || []).find((x) => x.name === ch.file)?.extraBooks?.includes(book)) u.c = true;
+    }
+    if (ctx.chatMetadata?.world_info === book) u.t = true;
+    return u;
+  }
+
+  /* ----- 改数据 ----- */
+  function fpTogglePreset(id, on) {
+    const pm = getPM(), order = getPresetOrder();
+    const o = Array.isArray(order) && order.find((x) => x.identifier === id);
+    if (!o) return;
+    o.enabled = on;
+    pm.render?.(false); pm.saveServiceSettings?.();
+    if (state.preset.bulk) setTimeout(() => injectCheckboxes('preset'), 60);
+  }
+
+  function fpUndoPreset() {
+    const pm = getPM(), saved = getSavedPresetCopy(getPresetName(), pm), order = getPresetOrder();
+    if (!saved || !Array.isArray(order)) return;
+    const was = new Map(saved.order.map((o) => [o.identifier, o.enabled !== false]));
+    order.forEach((o) => { if (was.has(o.identifier)) o.enabled = was.get(o.identifier); });
+    pm.render?.(false); pm.saveServiceSettings?.();
+    notify('info', '已撤销，开关回到上次保存预设时的样子');
+  }
+
+  async function fpToggleWorld(id, on) {
+    const book = fp.world?.book;
+    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+    if (!book || !loadWI || !saveWI) return notify('error', '无法访问世界书接口');
+    const data = await loadWI(book);
+    const e = data?.entries?.[id];
+    if (!e) return;
+    e.disable = !on;
+    await saveWI(book, data, true);
+    if (getWorldName() === book) reloadWorldUI();
+  }
+
+  // 预览里改内容：预设写回条目后点酒馆自己的「保存预设」；世界书直接写文件
+  async function fpSavePreset(id, text) {
+    const pm = getPM(), p = (pm?.serviceSettings?.prompts || []).find((x) => x.identifier === id);
+    if (!p) return notify('error', '找不到这个预设条目'), false;
+    p.content = text;
+    pm.render?.(false); pm.saveServiceSettings?.();
+    const btn = document.getElementById('update_oai_preset');
+    if (btn) btn.click(); else notify('warning', '内容已改，但没找到酒馆的「保存预设」按钮，请手动保存');
+    return true;
+  }
+
+  // 触发词按逗号拆开；/正则/ 里的逗号不拆
+  function fpSplitKeys(str) {
+    const out = [], src = fpHalfComma(str);
+    const re = /\s*(\/(?:\\.|[^/\\])+\/[a-z]*)\s*(?:,|$)|([^,]+)/g;
+    let m;
+    while ((m = re.exec(src))) { const k = (m[1] || m[2] || '').trim(); if (k) out.push(k); if (!m[0]) re.lastIndex++; }
+    return out;
+  }
+
+  async function fpSaveWorld(id, content, keys, origKeys) {
+    const book = fp.world?.book;
+    const loadWI = wiMod?.loadWorldInfo || getCtx().loadWorldInfo;
+    const saveWI = wiMod?.saveWorldInfo || getCtx().saveWorldInfo;
+    if (!book || !loadWI || !saveWI) return notify('error', '无法访问世界书接口'), false;
+    const data = await loadWI(book);
+    const e = data?.entries?.[id];
+    if (!e) return notify('error', '找不到这个世界书条目'), false;
+    e.content = content;
+    // 没动过的触发词原样保留，免得被重新拆分
+    if (keys[0] !== origKeys[0]) e.key = fpSplitKeys(keys[0]);
+    if (keys[1] !== origKeys[1]) e.keysecondary = fpSplitKeys(keys[1]);
+    await saveWI(book, data, true);
+    if (getWorldName() === book) reloadWorldUI();
+    notify('success', '世界书条目已保存');
+    return true;
+  }
+
+  async function fpBind(kind, book) {
+    const ctx = getCtx(), u = fpBookUses(book), on = !u[kind];
+    const save = getCtx().saveSettingsDebounced || window.saveSettingsDebounced;
+    if (kind === 'g') {
+      const sel = wiMod?.selected_world_info;
+      if (typeof wiMod?.onWorldInfoChange === 'function') wiMod.onWorldInfoChange({ state: on ? 'on' : 'off', silent: 'true' }, book);
+      else if (Array.isArray(sel)) { on ? sel.push(book) : sel.splice(sel.indexOf(book), 1); save?.(); }
+      notify('success', on ? `「${book}」已挂到全局` : `已从全局取下「${book}」`);
+    } else if (kind === 'c') {
+      const ch = fpCharFile();
+      if (!ch) return notify('warning', '现在不是单个角色的聊天，没法挂到角色');
+      if (u.c === 'primary') return notify('info', '这是角色卡自带的主世界书，请在角色卡里更换');
+      const lore = wiMod?.world_info?.charLore || [];
+      const cur = lore.find((x) => x.name === ch.file)?.extraBooks || [];
+      const next = on ? [...cur.filter((x) => x !== book), book] : cur.filter((x) => x !== book);
+      if (typeof wiMod?.charSetAuxWorlds === 'function') wiMod.charSetAuxWorlds(ch.file, next);
+      else if (wiMod?.world_info) {
+        const i = lore.findIndex((x) => x.name === ch.file);
+        if (!next.length) { if (i >= 0) lore.splice(i, 1); } else if (i < 0) lore.push({ name: ch.file, extraBooks: next }); else lore[i] = { ...lore[i], extraBooks: next };
+        wiMod.world_info.charLore = lore; save?.();
+      } else return notify('error', '无法访问角色的世界书设置');
+      notify('success', on ? `「${book}」已挂到角色「${ch.name}」（附加世界书）` : `已从角色「${ch.name}」取下「${book}」`);
+    } else if (kind === 't') {
+      if (!ctx.chatMetadata || !ctx.chatId) return notify('warning', '还没有打开聊天');
+      const old = ctx.chatMetadata.world_info;
+      if (on) ctx.chatMetadata.world_info = book; else delete ctx.chatMetadata.world_info;
+      document.querySelectorAll('.chat_lorebook_button').forEach((b) => b.classList.toggle('world_set', on));
+      notify('success', on ? `当前聊天的世界书${old && old !== book ? `换成了「${book}」（原来是「${old}」）` : `设为「${book}」`}` : `已从当前聊天取下「${book}」`);
+      // 存聊天要等酒馆把整份聊天写完，可能很慢：先刷新面板，存盘放后台
+      fpRender();
+      try { await (ctx.saveMetadata || ctx.saveMetadataDebounced)?.(); } catch (err) { console.warn('[批量编辑与开关方案助手] 保存聊天失败', err); notify('error', '聊天保存失败，请稍后再试'); }
+      return;
+    }
+    fpRender();
+  }
+
+  /* ----- 方案 ----- */
+  function fpSchemes(mode, target) {
+    const store = getStore();
+    return (mode === 'preset' ? store.presetSchemes : store.worldSchemes)[target] || {};
+  }
+  // 方案里记过、现在也还在的条目，开关全都一样才算一致；返回不一致的条数
+  function fpSchemeDiff(snap, entries) {
+    let n = 0;
+    entries.forEach((e) => { if (hasOwn(snap, e.id) && Boolean(snap[e.id]) !== e.on) n++; });
+    return n;
+  }
+
+  /* ----- 画面 ----- */
+  function fpEnsure() {
+    let win = document.getElementById('st-bs-fp');
+    if (win) return win;
+    win = document.createElement('section');
+    win.id = 'st-bs-fp';
+    win.className = 'st-bs-fp';
+    win.setAttribute('aria-label', '开关方案面板');
+    win.innerHTML = `
+      ${['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map((d) => `<div class="st-bs-fp-rz" data-d="${d}"></div>`).join('')}
+      <div class="st-bs-fp-hd"><span class="st-bs-fp-grip"></span>
+        <button type="button" class="st-bs-fp-sq" data-fp="back" aria-label="返回列表" hidden>${FP_ICON.back}</button>
+        <div class="st-bs-fp-title">开关方案</div>
+        <div class="fp-mode">
+          <button type="button" class="fp-mode-pill" data-fp="mode" aria-expanded="false" title="切换预设 / 世界书"><span>预设</span></button>
+          <div class="fp-mode-opts" role="radiogroup" aria-label="切换预设 / 世界书">
+            <button type="button" class="fp-mode-opt" role="radio" data-fpmode="preset" aria-checked="true">预设</button>
+            <span class="fp-mode-sep" aria-hidden="true"></span>
+            <button type="button" class="fp-mode-opt" role="radio" data-fpmode="world" aria-checked="false">世界书</button>
+          </div>
+        </div>
+        <button type="button" class="st-bs-fp-sq" data-fp="min" aria-label="缩小成胶囊" title="缩小">${FP_ICON.min}</button>
+        <button type="button" class="st-bs-fp-sq" data-fp="close" aria-label="关闭面板" title="关闭">${FP_ICON.close}</button>
+      </div>
+      <div class="st-bs-fp-body"></div>
+      <div class="st-bs-fp-foot"><span>预设有改动，还没保存</span>
+        <button type="button" class="st-bs-fp-btn" data-fp="undo">撤销改动</button>
+        <button type="button" class="st-bs-fp-btn pri" data-fp="save">保存预设</button>
+      </div>
+      <svg class="st-bs-fp-goo-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
+        <filter id="st-fp-goo" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="6.5" result="blur"/>
+          <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo"/>
+        </filter></defs></svg>`;
+    stopDrawerClose(win);
+    document.documentElement.appendChild(win);
+
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.id = 'st-bs-fp-pill';
+    pill.className = 'st-bs-fp-pill';
+    pill.setAttribute('aria-label', '展开开关方案面板');
+    pill.innerHTML = `${FP_ICON.pill}<span>开关方案</span>`;
+    stopDrawerClose(pill);
+    document.documentElement.appendChild(pill);
+
+    fpBindWindow(win, pill);
+    return win;
+  }
+
+  const fpMaxW = () => Math.min(FP_LIM.maxW, window.innerWidth - 8);
+  const fpMaxH = () => Math.min(FP_LIM.maxH, Math.round(window.innerHeight * 0.85));
+  function fpSetSize(win, w, h) {
+    w = Math.round(Math.max(Math.min(FP_LIM.minW, fpMaxW()), Math.min(fpMaxW(), w)));
+    h = Math.round(Math.max(Math.min(FP_LIM.minH, fpMaxH()), Math.min(fpMaxH(), h)));
+    win.style.width = `${w}px`; win.style.height = `${h}px`;
+    return [w, h];
+  }
+  const fpClamp = (el, x, y) => [
+    Math.max(4, Math.min(window.innerWidth - el.offsetWidth - 4, x)),
+    Math.max(4, Math.min(window.innerHeight - el.offsetHeight - 4, y)),
+  ];
+  function fpPlace(el, x, y) { [x, y] = fpClamp(el, x, y); el.style.left = `${x}px`; el.style.top = `${y}px`; }
+  function fpRemember(win) { const ui = fpUi(); ui.fpPos = [win.offsetLeft, win.offsetTop]; ui.fpSize = [win.offsetWidth, win.offsetHeight]; saveRecords(); }
+
+  function fpDrag(handle, el, onEnd) {
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || e.target.closest('button')) { if (handle !== el) return; }
+      const sx = e.clientX, sy = e.clientY, ox = el.offsetLeft, oy = el.offsetTop;
+      let moved = false;
+      handle.setPointerCapture?.(e.pointerId);
+      const mv = (m) => {
+        if (!moved && Math.abs(m.clientX - sx) + Math.abs(m.clientY - sy) < 6) return;
+        moved = true;
+        const [x, y] = fpClamp(el, ox + m.clientX - sx, oy + m.clientY - sy);
+        el.style.left = `${x}px`; el.style.top = `${y}px`;
+      };
+      const up = () => {
+        handle.removeEventListener('pointermove', mv); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+        onEnd?.(moved);
+      };
+      handle.addEventListener('pointermove', mv); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+    });
+  }
+
+  function fpBindWindow(win, pill) {
+    fpDrag(win.querySelector('.st-bs-fp-hd'), win, (moved) => { if (moved) fpRemember(win); });
+    fpDrag(pill, pill, (moved) => { if (!moved) fpOpen({ fromPill: true }); });
+
+    win.querySelectorAll('.st-bs-fp-rz').forEach((hd) => hd.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const d = hd.dataset.d, sx = e.clientX, sy = e.clientY;
+      const r = { x: win.offsetLeft, y: win.offsetTop, w: win.offsetWidth, h: win.offsetHeight };
+      hd.setPointerCapture?.(e.pointerId);
+      win.classList.add('is-sizing');
+      const mv = (m) => {
+        const dx = m.clientX - sx, dy = m.clientY - sy;
+        let w = r.w + (d.includes('e') ? dx : d.includes('w') ? -dx : 0);
+        let h = r.h + (d.includes('s') ? dy : d.includes('n') ? -dy : 0);
+        if (d.includes('e')) w = Math.min(w, window.innerWidth - 4 - r.x);
+        if (d.includes('s')) h = Math.min(h, window.innerHeight - 4 - r.y);
+        if (d.includes('w')) w = Math.min(w, r.x + r.w - 4);
+        if (d.includes('n')) h = Math.min(h, r.y + r.h - 4);
+        [w, h] = fpSetSize(win, w, h);
+        win.style.left = `${d.includes('w') ? r.x + r.w - w : r.x}px`;
+        win.style.top = `${d.includes('n') ? r.y + r.h - h : r.y}px`;
+      };
+      const up = () => {
+        hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up);
+        win.classList.remove('is-sizing'); fpRemember(win);
+      };
+      hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
+    }));
+
+    win.addEventListener('click', (e) => {
+      // 点到别处：模式选项、筛选球自动收回；搜索框没字也收起（放大镜不动）
+      const mode = win.querySelector('.fp-mode');
+      if (mode.classList.contains('is-open') && !e.target.closest('.fp-mode')) fpModeOpen(false);
+      const goo = win.querySelector('.fp-goo-wrap.is-open');
+      if (goo && !e.target.closest('.fp-goo-wrap')) fpGooOpen(false);
+      const sp = win.querySelector('.fp-srch-pill.is-open');
+      if (sp && !e.target.closest('.fp-srch-pill') && !fp.q[fp.tab].trim()) fpSrchOpen(false);
+      const b = e.target.closest('button');
+      if (!b || !win.contains(b)) return;
+      const act = b.dataset.fp;
+      if (act === 'mode') return fpModeOpen(!mode.classList.contains('is-open'));
+      if (b.dataset.fpmode) {
+        fpModeOpen(false);
+        if (b.dataset.fpmode === fp.tab) return;
+        fp.tab = b.dataset.fpmode; fp.view = 'list'; fp.dd = false; fp.scdd = false; fp.pdd = false; fp.scnew = false; fp.scUndo = null; fp.keepScroll = false;
+        fpRender();
+        return;
+      }
+      if (act === 'srch') { fpSrchOpen(!b.closest('.fp-srch-pill').classList.contains('is-open'), true); return; }
+      if (act === 'goo') { fpGooOpen(!b.closest('.fp-goo-wrap').classList.contains('is-open')); return; }
+      if (act === 'close') return fpClose();
+      if (act === 'min') {
+        pill.style.left = `${win.offsetLeft}px`; pill.style.top = `${win.offsetTop}px`;
+        win.classList.remove('open'); pill.classList.add('open');
+        return;
+      }
+      if (act === 'back') {
+        if (fpDirty() && !window.confirm('改了的内容还没保存，确定不要了吗？')) return;
+        fp.draft = null; fp.view = 'list';
+        fpRender().then(() => { const l = fpListEl(); if (l) l.scrollTop = fp.scroll; });
+        return;
+      }
+      if (act === 'save') { document.getElementById('update_oai_preset')?.click(); setTimeout(fpRender, 900); return; }
+      if (act === 'undo') { fpUndoPreset(); return fpRender(); }
+      fpBodyClick(b);
+    });
+    const body = win.querySelector('.st-bs-fp-body');
+    body.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.dataset.fpq != null) { fp.q[fp.tab] = t.value; fp.keepScroll = false; fpRender(); }
+      else if (t.dataset.fpddq != null) { fp.ddq = t.value; fpRender(); }
+      else if (t.dataset.fpscq != null) { fp.scq = t.value; fpRender(); }
+      else if (t.dataset.fppq != null) { fp.pddq = t.value; fpRender(); }
+      else if (t.dataset.fpfq != null) { fp.fq = t.value; fp.fi = 0; fpFind(true); }
+      else if (t.dataset.fpedit != null && fp.draft) { fp.draft.content = fpReadBox(t); fpDirtyBar(); }
+      else if (t.dataset.fpkey != null && fp.draft) {
+        if (t.value.includes('，')) { const c = t.selectionStart; t.value = fpHalfComma(t.value); try { t.setSelectionRange(c, c); } catch (_) { /* 无所谓 */ } }
+        fp.draft.keys[Number(t.dataset.fpkey)] = t.value;
+        fpDirtyBar();
+      }
+    });
+    body.addEventListener('keydown', (e) => {
+      if (e.target.dataset.fpfq != null && e.key === 'Enter') { e.preventDefault(); fpFindStep(e.shiftKey ? -1 : 1); }
+      if (e.target.dataset.fpnew != null && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fpSchemeNew(); }
+    });
+  }
+
+  const fpListEl = () => document.querySelector('#st-bs-fp .st-bs-fp-list');
+
+  /* ----- 只切 CSS 类的小交互（不重画面板，动画才完整） ----- */
+  function fpModeOpen(open) {
+    const m = document.querySelector('#st-bs-fp .fp-mode');
+    if (!m) return;
+    m.classList.toggle('is-open', open);
+    m.querySelector('.fp-mode-pill').setAttribute('aria-expanded', String(open));
+  }
+  // 播一次动画；面板重画后按钮是新的，记下开始时间，新按钮从同一进度接着播
+  function fpPlayAnim(el, ms, elapsed = 0) {
+    if (!el) return;
+    el.classList.remove('is-anim');
+    el.style.setProperty('--fp-ad', `${-elapsed}ms`);
+    void el.offsetWidth;
+    el.classList.add('is-anim');
+    clearTimeout(el._fpT);
+    el._fpT = setTimeout(() => { el.classList.remove('is-anim'); el.style.removeProperty('--fp-ad'); }, Math.max(0, ms - elapsed));
+  }
+  function fpAnimLater(sel, ms) { fp.anim = { sel, ms, t: performance.now() }; fpPlayAnim(document.querySelector(`#st-bs-fp ${sel}`), ms); }
+  function fpAnimResume() {
+    const a = fp.anim;
+    if (!a) return;
+    const el = document.querySelector(`#st-bs-fp ${a.sel}`), gone = performance.now() - a.t;
+    if (gone >= a.ms) { fp.anim = null; return; }
+    if (el && !el.classList.contains('is-anim')) fpPlayAnim(el, a.ms, gone);
+  }
+  function fpSrchOpen(open, anim = false) {
+    const pill = document.querySelector('#st-bs-fp .fp-srch-pill');
+    if (!pill || pill.classList.contains('is-open') === open) return;
+    fp.so[fp.tab] = open;
+    pill.classList.toggle('is-open', open);
+    const trig = pill.querySelector('.fp-srch-trig'), inp = pill.querySelector('input');
+    trig.setAttribute('aria-expanded', String(open));
+    if (anim) fpPlayAnim(trig, 650);
+    if (open) {
+      fpGooOpen(false);
+      // 直接在点击里聚焦，iPhone 才会弹键盘；preventScroll 免得长出来时页面乱跳
+      try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+    } else inp.blur();
+  }
+  const fpGooMain = (open, val) => (open || val === 'none'
+    ? `<span class="ic-wrap ic-plus">${FP_ICON.plusB}</span>`
+    : `<span class="ic-wrap">${FP_PHASE[val]}</span>`);
+  function fpGooOpen(open) {
+    const wrap = document.querySelector('#st-bs-fp .fp-goo-wrap');
+    if (!wrap || wrap.classList.contains('is-open') === open) return;
+    const main = wrap.querySelector('.fp-goo-btn[data-k="main"]');
+    // 先换成「+」再加类，「+」转成「×」的过渡才看得到
+    main.innerHTML = fpGooMain(open, wrap.dataset.val);
+    void main.offsetWidth;
+    wrap.classList.toggle('is-open', open);
+    main.setAttribute('aria-expanded', String(open));
+    main.setAttribute('aria-label', open ? '收起筛选' : '展开筛选');
+    // 打开筛选球时，没字的搜索框顺便收起（放大镜不动）
+    if (open && !fp.q[fp.tab].trim()) fpSrchOpen(false);
+  }
+  const fpCurEntry = () => (fp.tab === 'preset' ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.pv);
+
+  async function fpSchemeNew() {
+    const inp = document.querySelector('#st-bs-fp [data-fpnew]');
+    const name = inp?.value.trim();
+    if (!name) { notify('warning', '请输入方案名字'); inp?.focus(); return; }
+    const { mode, target } = fpSchemeTarget();
+    if (!target) return;
+    const exists = hasOwn(fpSchemes(mode, target), name);
+    if (exists && !window.confirm(`方案「${name}」已经有了，要用现在的开关覆盖它吗？`)) return;
+    await saveScheme(mode, target, name);
+    fp.scnew = false; fp.scdd = false; fp.scUndo = null;
+    fpRender();
+  }
+
+  async function fpBodyClick(b) {
+    const list = fpListEl();
+    if (b.dataset.sw) {
+      if (b.disabled) return;
+      const id = b.dataset.sw, on = b.getAttribute('aria-checked') !== 'true';
+      fp.scUndo = null;
+      if (fp.tab === 'preset') fpTogglePreset(id, on);
+      else { await fpToggleWorld(id, on); await fpLoadWorld(fp.world?.book); }
+      return fpRender();
+    }
+    if (b.dataset.pv) {
+      fp.scroll = list ? list.scrollTop : 0; fp.view = 'preview'; fp.pv = b.dataset.pv;
+      const e = fpCurEntry();
+      fp.draft = e ? { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() } : null;
+      fp.fq = fp.q[fp.tab].trim(); fp.fi = 0;
+      return fpRender();
+    }
+    if (b.dataset.g != null) {
+      const k = `${fp.tab}:${b.dataset.g}`, grp = b.closest('.st-bs-fp-grp');
+      // 吸在顶上的分组名被点了：折起来后把这个分组拉回视野
+      const stuck = list && grp && grp.getBoundingClientRect().top < list.getBoundingClientRect().top - 1;
+      const folding = !fp.fold.has(k);
+      folding ? fp.fold.add(k) : fp.fold.delete(k);
+      await fpRender();
+      const l2 = fpListEl();
+      if (stuck && folding && l2) {
+        const g = Array.from(l2.querySelectorAll('.st-bs-fp-grp[data-gk]')).find((x) => x.dataset.gk === b.dataset.g);
+        if (g) l2.scrollTop = Math.max(0, g.getBoundingClientRect().top - l2.getBoundingClientRect().top + l2.scrollTop);
+      }
+      return;
+    }
+    if (b.dataset.gp) {
+      const g = getBaiBaiGroupEls().find((x) => x.getAttribute('data-preset-group-id') === b.dataset.gp);
+      const tg = g?.querySelector(':scope > .bai-bai-preset-group-header .bai-bai-preset-group-enable-toggle');
+      if (!tg) return notify('warning', '找不到 BaiBai 的分组开关');
+      tg.click();
+      setTimeout(fpRender, 250);
+      return;
+    }
+    if (b.dataset.fp === 'clr') {
+      const inp = b.parentElement.querySelector('input');
+      if (inp) { inp.value = ''; inp.focus(); inp.dispatchEvent(new Event('input', { bubbles: true })); }
+      return;
+    }
+    if (b.dataset.fp === 'scdd') { fp.scdd = !fp.scdd; fp.pdd = false; fp.dd = false; fp.scq = ''; fp.scnew = false; return fpRender(); }
+    if (b.dataset.fp === 'pdd') { fp.pdd = !fp.pdd; fp.scdd = false; fp.pddq = ''; return fpRender(); }
+    if (b.dataset.fpp != null) {
+      const sel = document.querySelector('#settings_preset_openai');
+      if (!sel) return;
+      const diff = fpPresetDiff();
+      if (diff && diff.length && !window.confirm(`当前预设有 ${diff.length} 处开关改动还没保存，换预设后这些改动会丢掉。继续吗？`)) return;
+      fp.pdd = false; fp.scUndo = null; fp.keepScroll = false;
+      if (sel.value !== b.dataset.fpp) { sel.value = b.dataset.fpp; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      await fpRender();
+      setTimeout(() => { fp.keepScroll = false; fpRender(); }, 700);
+      return;
+    }
+    if (b.dataset.fp === 'scnew') { fp.scnew = true; await fpRender(); document.querySelector('#st-bs-fp [data-fpnew]')?.focus(); return; }
+    if (b.dataset.fp === 'scnewx') { fp.scnew = false; return fpRender(); }
+    if (b.dataset.fp === 'scnewok') return fpSchemeNew();
+    if (b.dataset.fp === 'scsave') {
+      const { mode, target } = fpSchemeTarget(), name = fp.scCur;
+      if (!target || !name) return;
+      const bucket = mode === 'preset' ? getStore().presetSchemes : getStore().worldSchemes;
+      const prev = bucket[target]?.[name] ? JSON.parse(JSON.stringify(bucket[target][name])) : null;
+      fpAnimLater('[data-fp="scsave"]', 700);
+      await saveScheme(mode, target, name);
+      fp.scUndo = prev ? { key: `${mode}:${target}`, name, snap: prev } : null;
+      return fpRender();
+    }
+    if (b.dataset.fp === 'scundo') {
+      const u = fp.scUndo, { mode, target } = fpSchemeTarget();
+      if (!u || u.key !== `${mode}:${target}`) return;
+      const bucket = mode === 'preset' ? getStore().presetSchemes : getStore().worldSchemes;
+      (bucket[target] ||= {})[u.name] = u.snap;
+      persistStore(); refreshSchemeButton(mode);
+      fp.scUndo = null;
+      notify('info', `方案「${u.name}」已恢复成刷新前的样子`);
+      return fpRender();
+    }
+    if (b.dataset.sc != null) {
+      const name = b.dataset.sc;
+      fp.scdd = false; fp.scUndo = null;
+      if (fp.tab === 'preset') await applyScheme('preset', name);
+      else { await applyScheme('world', name, { targetName: fp.world?.book }); await fpLoadWorld(fp.world?.book); }
+      return fpRender();
+    }
+    if (b.dataset.fp === 'foldall') {
+      const keys = fp.groupKeys || [];
+      const all = keys.every((k) => fp.fold.has(`preset:${k}`));
+      keys.forEach((k) => (all ? fp.fold.delete(`preset:${k}`) : fp.fold.add(`preset:${k}`)));
+      fpAnimLater('.fp-fa', 620);
+      await fpRender();
+      if (!all && fpListEl()) fpListEl().scrollTop = 0;
+      return;
+    }
+    if (b.dataset.fp === 'hl') { setHighlight(!isHighlightOn()); return fpRender(); }
+    if (b.dataset.fp === 'findbar') { fpUi().fpFindBar = !fpFindBarOn(); saveRecords(); return fpRender(); }
+    if (b.dataset.fp === 'fprev') return fpFindStep(-1);
+    if (b.dataset.fp === 'fnext') return fpFindStep(1);
+    // 返回：不保存改动，直接回到列表（和左上角返回一样，只是不再问）
+    if (b.dataset.fp === 'ecancel') {
+      fp.draft = null; fp.view = 'list';
+      await fpRender();
+      const l = fpListEl(); if (l) l.scrollTop = fp.scroll;
+      return;
+    }
+    if (b.dataset.fp === 'esave') return fpEditSave();
+    if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.fpk[fp.tab] = true; fp.keepScroll = false; fp.gooClosing = true; return fpRender(); }
+    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
+    if (b.dataset.book != null) {
+      fp.book = b.dataset.book; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
+      fpUi().fpBook = fp.book; saveRecords();
+      await fpLoadWorld(fp.book);
+      return fpRender();
+    }
+    if (b.dataset.bind) {
+      if (fp.binding) return; // 上一次还没处理完，连点不算
+      fp.binding = true;
+      b.classList.add('is-busy');
+      try { await fpBind(b.dataset.bind, fp.world?.book); } finally { fp.binding = false; document.querySelectorAll('#st-bs-fp [data-bind].is-busy').forEach((x) => x.classList.remove('is-busy')); }
+      return;
+    }
+  }
+
+  const fpEntryRow = (e) => `
+    <div class="st-bs-fp-ent${e.on ? '' : ' off'}">
+      <button type="button" class="st-bs-fp-eb" data-pv="${escapeHtml(e.id)}">${e.type ? `<span class="st-bs-fp-dot t-${e.type}" aria-hidden="true"></span>` : ''}
+        <span class="st-bs-fp-et"><span class="st-bs-fp-en">${markHtml(e.name, fp.q[fp.tab].trim())}</span><span class="st-bs-fp-es">${previewHtml(e.content, fp.q[fp.tab].trim())}</span></span></button>
+      <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled title="酒馆不允许关这个条目"' : ''}><i></i></button>
+    </div>`;
+
+  function fpSchemeBlock(mode, target, entries) {
+    const sc = fpSchemes(mode, target), names = Object.keys(sc);
+    const diffs = names.map((n) => [n, fpSchemeDiff(sc[n], entries)]);
+    const dmap = new Map(diffs);
+    const active = (mode === 'preset' ? getStore().activePresetScheme : getStore().activeWorldScheme)?.[target];
+    // 好几个方案都一致时，优先算刚用过的那个
+    const hit = (active && dmap.get(active) === 0 ? active : null) || diffs.find(([, d]) => d === 0)?.[0] || null;
+    // 「当前方案」：和开关一致的那个；都不一致就是上次用的那个
+    const cur = hit || (active && hasOwn(sc, active) ? active : null);
+    fp.scCur = cur;
+    let status;
+    if (!names.length) status = '还没有方案。点上面的方案框，选「新建方案」把当前开关存下来。';
+    else if (hit) status = `当前开关与方案「${hit}」一致`;
+    else if (cur) status = `比方案「${cur}」改了 ${dmap.get(cur)} 条，点右边刷新键可存进这个方案`;
+    else status = '当前开关和所有方案都不一样';
+    const undo = fp.scUndo && fp.scUndo.key === `${mode}:${target}` ? ` <button type="button" class="st-bs-fp-link" data-fp="scundo">撤销</button>` : '';
+    if (undo) status = `已把当前开关存进方案「${fp.scUndo.name}」`;
+    const label = cur || (names.length ? '选择方案' : '还没有方案');
+    const tag = cur && cur !== hit ? `<span class="st-bs-fp-tag">改了 ${dmap.get(cur)} 条</span>` : '';
+    // 不用原生 <select>：「下拉框美化」之类的脚本会接管所有 select，弹出的列表被面板挡住
+    let list = '';
+    if (fp.scdd) {
+      const q = fp.scq.trim().toLowerCase();
+      const shown = names.filter((n) => !q || n.toLowerCase().includes(q));
+      const newRow = fp.scnew
+        ? `<div class="st-bs-fp-scnew"><input type="text" data-fpnew placeholder="新方案名字（同名会覆盖）" aria-label="新方案名字" autocomplete="off" enterkeyhint="done"><button type="button" class="st-bs-fp-btn" data-fp="scnewx">取消</button><button type="button" class="st-bs-fp-btn pri" data-fp="scnewok">存</button></div>`
+        : `<button type="button" class="st-bs-fp-scadd" data-fp="scnew">${FP_ICON.plus}<span class="st-bs-fp-ddn">新建方案（用现在的开关）</span></button>`;
+      list = `<div class="st-bs-fp-scl" role="listbox" aria-label="选择方案">${newRow}
+        ${names.length > 1 ? fpSearch('data-fpscq', fp.scq, `搜索方案（共 ${names.length} 个）`, '搜索方案') : ''}
+        ${shown.map((n) => `<button type="button" role="option" data-sc="${escapeHtml(n)}" aria-selected="${n === hit}">${n === hit ? FP_ICON.check : '<i></i>'}<span class="st-bs-fp-ddn">${escapeHtml(n)}</span><span class="st-bs-fp-gn">${dmap.get(n) === 0 ? '一致' : `差 ${dmap.get(n)} 条`}</span></button>`).join('')}
+        ${names.length && !shown.length ? '<div class="st-bs-fp-empty">没有这个方案</div>' : ''}</div>`;
+    }
+    return `<div class="st-bs-fp-scs"><span>方案</span><div class="st-bs-fp-scf${hit ? ' match' : ''}">
+        <button type="button" class="st-bs-fp-scb" data-fp="scdd" aria-haspopup="listbox" aria-expanded="${fp.scdd}"><span class="st-bs-fp-ddn">${escapeHtml(label)}</span>${tag}</button>
+        <button type="button" class="st-bs-fp-ic" data-fp="scsave" title="${cur ? `把现在的开关存进方案「${escapeHtml(cur)}」` : '还没有选方案'}" aria-label="把现在的开关存进当前方案"${cur ? '' : ' disabled'}>${FP_ICON.refresh}</button></div></div>
+      ${list}
+      <div class="st-bs-fp-status${hit && !undo ? ' ok' : ''}">${escapeHtml(status)}${undo}</div>`;
+  }
+
+  // 当前预设也能在面板里换：读酒馆的预设下拉框
+  function fpPresetPicker() {
+    const sel = document.querySelector('#settings_preset_openai');
+    const opts = sel ? Array.from(sel.options).map((o) => ({ v: o.value, n: o.textContent.trim() })) : [];
+    const name = getPresetName();
+    let list = '';
+    if (fp.pdd) {
+      const q = fp.pddq.trim().toLowerCase();
+      const shown = opts.filter((o) => !q || o.n.toLowerCase().includes(q));
+      list = `<div class="st-bs-fp-scl" role="listbox" aria-label="选择预设">${fpSearch('data-fppq', fp.pddq, `搜索预设（共 ${opts.length} 个）`, '搜索预设')}
+        ${shown.map((o) => `<button type="button" role="option" data-fpp="${escapeHtml(o.v)}" aria-selected="${o.n === name}">${o.n === name ? FP_ICON.check : '<i></i>'}<span class="st-bs-fp-ddn">${escapeHtml(o.n)}</span></button>`).join('')}
+        ${shown.length ? '' : '<div class="st-bs-fp-empty">没有这个预设</div>'}</div>`;
+    }
+    return `<div class="st-bs-fp-scs"><span>预设</span><div class="st-bs-fp-scf">
+        <button type="button" class="st-bs-fp-scb" data-fp="pdd" aria-haspopup="listbox" aria-expanded="${fp.pdd}"${opts.length ? '' : ' disabled'}><span class="st-bs-fp-ddn">${escapeHtml(name)}</span>${FP_ICON.chev}</button></div></div>${list}`;
+  }
+
+  const fpSchemeTarget = () => (fp.tab === 'preset' ? { mode: 'preset', target: getPresetName() } : { mode: 'world', target: fp.world?.book });
+
+  const fpEyeBtn = (cls = '') => {
+    const hl = isHighlightOn(), t = hl ? '关闭关键词高亮' : '打开关键词高亮';
+    return `<button type="button" class="${cls || 'st-bs-fp-eyeb'}${hl ? ' is-on' : ''}" data-fp="hl" title="${t}" aria-label="${t}" aria-pressed="${hl}">${hl ? FP_ICON.eye17 : FP_ICON.eyeOff}</button>`;
+  };
+
+  // 下拉里、预览里的搜索框：有字就一直显示的细线叉叉（纯 CSS 判断：placeholder 没显示 = 有字）
+  const fpClr = '<button type="button" class="st-bs-fp-clr" data-fp="clr" aria-label="清空" title="清空">' + '__X__' + '</button>';
+  const fpSearch = (attr, value, ph, label, extra = '') => `<label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" ${attr} placeholder="${escapeHtml(ph)}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" autocomplete="off" enterkeyhint="search">${fpClr.replace('__X__', FP_ICON.x)}${extra}</label>`;
+
+  // 工具条：折叠全部（只有预设页有分组时才有）+ 向右长出的搜索胶囊 + 左弧液态筛选球
+  function fpTools(foldBtn = '') {
+    const t = fp.tab, q = fp.q[t], hasQ = Boolean(q.trim());
+    const open = fp.so[t];
+    const val = fp.fpk[t] ? fp.f[t] : 'none', gOpen = Boolean(fp.gooClosing);
+    const balls = [['all', '全部', '全部'], ['on', '开', '只看开着的'], ['off', '关', '只看关着的']];
+    return `<div class="st-bs-fp-tools">${foldBtn}
+      <div class="fp-srch-slot"><div class="fp-srch-pill${open ? ' is-open' : ''}${hasQ ? ' has-val' : ''}">
+        <button type="button" class="fp-srch-trig" data-fp="srch" aria-expanded="${open}" aria-label="搜索条目" title="搜索">${FP_ICON.mag}</button>
+        <input type="search" data-fpq placeholder="搜索条目" value="${escapeHtml(q)}" aria-label="搜索条目" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="fp-srch-act fp-srch-clr" data-fp="clr" title="清空" aria-label="清空">${FP_ICON.x}</button>
+        ${fpEyeBtn('fp-srch-act fp-srch-eye')}
+      </div></div>
+      <div class="fp-goo-wrap${gOpen ? ' is-open' : ''}" data-val="${val}">
+        <div class="fp-goo-blobs" aria-hidden="true">${['all', 'on', 'off', 'main'].map((k) => `<span class="fp-goo-blob" data-k="${k}"></span>`).join('')}</div>
+        <div class="fp-goo-btns" role="group" aria-label="筛选">
+          ${balls.map(([k, tip, l]) => `<button type="button" class="fp-goo-btn" data-k="${k}" data-f="${k}" data-tip="${tip}" aria-label="${l}" aria-pressed="${val === k}">${FP_PHASE[k]}</button>`).join('')}
+          <button type="button" class="fp-goo-btn" data-k="main" data-fp="goo" aria-expanded="${gOpen}" aria-label="${gOpen ? '收起筛选' : '展开筛选'}" title="筛选：${{ none: '全部', all: '全部', on: '开', off: '关' }[val]}">${fpGooMain(gOpen, val)}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  const fpPass = (e) => {
+    const q = fp.q[fp.tab].trim().toLowerCase(), f = fp.f[fp.tab];
+    return (f === 'all' || (f === 'on') === e.on) && (!q || e.name.toLowerCase().includes(q) || e.content.toLowerCase().includes(q));
+  };
+
+  // 列表页分三块：上面（目标、方案）固定；工具条单独一行（筛选球上下伸出来不被裁掉）；下面条目列表自己滚
+  const fpSplit = (top, list, tools = '') => `<div class="st-bs-fp-top">${top}</div>${tools}<div class="st-bs-fp-list">${list}</div>`;
+
+  function fpPresetHtml() {
+    const pname = getPresetName(), entries = fpPresetEntries();
+    if (!entries.length) return fpSplit('', '<div class="st-bs-fp-empty">读不到预设条目。请确认 API 是「聊天补全」，并且预设已经加载好。</div>');
+    const top = `${fpPresetPicker()}${fpSchemeBlock('preset', pname, entries)}`;
+    // 分组按第一次出现的顺序排；没分组的连续条目各成一段「未分组」
+    const blocks = [];
+    entries.forEach((e) => {
+      const last = blocks[blocks.length - 1];
+      if (e.gid) { const b = blocks.find((x) => x.gid === e.gid); if (b) b.items.push(e); else blocks.push({ gid: e.gid, name: e.group || '（未命名分组）', items: [e] }); }
+      else if (last && !last.gid) last.items.push(e);
+      else blocks.push({ gid: '', name: '未分组', items: [e], key: `loose${blocks.length}` });
+    });
+    const power = readGroupPower();
+    const hasGroups = blocks.some((b) => b.gid);
+    const q = fp.q.preset.trim();
+    let any = false, list = '';
+    const keys = [];
+    blocks.forEach((b) => {
+      const shown = b.items.filter(fpPass);
+      if (!shown.length) return;
+      any = true;
+      if (!hasGroups) { list += `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div>`; return; }
+      const key = b.gid || b.key, fold = fp.fold.has(`preset:${key}`);
+      keys.push(key);
+      // 分组供电：只有 BaiBai 的分组在页面上时才知道状态、才能切
+      const pw = b.gid && power && hasOwn(power, b.gid) ? power[b.gid] : null;
+      const pwBtn = pw === null ? '' : `<button type="button" class="st-bs-fp-sw sm" role="switch" aria-checked="${pw}" aria-label="分组通电：${escapeHtml(b.name)}" title="${pw ? '分组通电中，点一下断电' : '分组已断电，点一下通电'}" data-gp="${escapeHtml(b.gid)}"><i></i></button>`;
+      const cnt = q ? `${shown.length} 条命中` : `${b.items.filter((x) => x.on).length} / ${b.items.length} 开`;
+      list += `<div class="st-bs-fp-grp${fold ? ' fold' : ''}${pw === false ? ' pwoff' : ''}" data-gk="${escapeHtml(key)}"><div class="st-bs-fp-gh"><button type="button" class="st-bs-fp-ghb" data-g="${escapeHtml(key)}" aria-expanded="${!fold}">${FP_ICON.chev}<span class="st-bs-fp-gname">${escapeHtml(b.name)}</span>${pw === false ? '<span class="st-bs-fp-tag">已断电</span>' : ''}<span class="st-bs-fp-gn">${cnt}</span></button>${pwBtn}</div>
+        <div class="st-bs-fp-gl">${shown.map(fpEntryRow).join('')}</div></div>`;
+    });
+    fp.groupKeys = keys;
+    const allFolded = keys.length && keys.every((k) => fp.fold.has(`preset:${k}`));
+    const foldBtn = keys.length ? `<button type="button" class="fp-fa${allFolded ? ' is-folded' : ''}" data-fp="foldall" title="${allFolded ? '展开全部分组' : '折叠全部分组'}" aria-label="${allFolded ? '展开全部分组' : '折叠全部分组'}">${FP_ICON.fold}</button>` : '';
+    if (!any) list += '<div class="st-bs-fp-empty">没有符合条件的条目</div>';
+    return fpSplit(top, list, fpTools(foldBtn));
+  }
+
+  const FP_USE = { g: '全局', c: '角色', t: '聊天' };
+  const fpTags = (book) => Object.entries(fpBookUses(book)).map(([k, v]) => `<span class="st-bs-fp-tag use">${v === 'primary' ? '角色主书' : FP_USE[k]}</span>`).join('');
+
+  function fpDropdown() {
+    const all = fpWorldNames(), q = fp.ddq.trim().toLowerCase();
+    const m = all.filter((n) => !q || n.toLowerCase().includes(q));
+    const used = m.filter((n) => Object.keys(fpBookUses(n)).length), rest = m.filter((n) => !used.includes(n));
+    const item = (n) => `<button type="button" data-book="${escapeHtml(n)}" class="${n === fp.book ? 'cur' : ''}"><span class="st-bs-fp-ddn">${escapeHtml(n)}</span>${fpTags(n)}</button>`;
+    return `<div class="st-bs-fp-ddp">${fpSearch('data-fpddq', fp.ddq, `搜索世界书（共 ${all.length} 本）`, '搜索世界书')}
+      <div class="st-bs-fp-ddl">${used.length ? `<h4>这个聊天在用</h4>${used.map(item).join('')}` : ''}${rest.length ? `<h4>其他</h4>${rest.map(item).join('')}` : ''}${m.length ? '' : '<div class="st-bs-fp-empty">没有这本世界书</div>'}</div></div>`;
+  }
+
+  function fpPickDefaultBook() {
+    const names = fpWorldNames();
+    if (fp.book && names.includes(fp.book)) return fp.book;
+    const saved = fpUi().fpBook;
+    if (saved && names.includes(saved)) return saved;
+    return names.find((n) => Object.keys(fpBookUses(n)).length) || names[0] || null;
+  }
+
+  async function fpWorldHtml() {
+    const names = fpWorldNames();
+    if (!names.length) return fpSplit('', '<div class="st-bs-fp-empty">还没有任何世界书。</div>');
+    fp.book = fpPickDefaultBook();
+    if (!fp.world || fp.world.book !== fp.book) await fpLoadWorld(fp.book);
+    const u = fpBookUses(fp.book), ch = fpCharFile(), ctx = getCtx();
+    let top = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${escapeHtml(fp.book)}</span><span class="st-bs-fp-tags">${fpTags(fp.book)}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
+    const btn = (k, label, disabled, title) => `<button type="button" class="st-bs-fp-bt" data-bind="${k}" aria-pressed="${Boolean(u[k])}"${disabled ? ' disabled' : ''}${title ? ` title="${escapeHtml(title)}"` : ''}>${u[k] ? FP_ICON.check : ''}${escapeHtml(label)}</button>`;
+    top += `<div class="st-bs-fp-bind" role="group" aria-label="把这本世界书挂到"><span class="st-bs-fp-bl">挂到</span>
+      ${btn('g', '全局')}
+      ${btn('c', ch ? `角色「${ch.name}」` : '角色', !ch || u.c === 'primary', !ch ? '群聊或没选角色时不能挂到角色' : (u.c === 'primary' ? '这是角色卡自带的主世界书，请在角色卡里更换' : '挂成角色的附加世界书，不影响角色卡自带的主世界书'))}
+      ${btn('t', '当前聊天', !ctx.chatId, !ctx.chatId ? '还没有打开聊天' : '一个聊天只能挂一本，挂新的会换掉旧的')}
+    </div>`;
+    const entries = fp.world?.entries || [];
+    top += fpSchemeBlock('world', fp.book, entries);
+    const shown = entries.filter(fpPass);
+    const list = shown.length
+      ? `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div><div class="st-bs-fp-legend"><span><i class="st-bs-fp-dot t-c"></i>常驻</span><span><i class="st-bs-fp-dot t-t"></i>触发</span><span><i class="st-bs-fp-dot t-v"></i>向量化</span></div>`
+      : `<div class="st-bs-fp-empty">${entries.length ? '没有符合条件的条目' : '这本世界书是空的'}</div>`;
+    return fpSplit(top, list, fpTools());
+  }
+
+  const fpFindBarOn = () => fpUi().fpFindBar !== false;
+
+  // 预览：内容框本身就是编辑框；改了才出现「取消 / 保存」
+  function fpPreviewHtml() {
+    const isP = fp.tab === 'preset';
+    const e = fpCurEntry();
+    if (!e) return null;
+    if (!fp.draft || fp.draft.id !== e.id) fp.draft = { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() };
+    const where = isP ? `${getPresetName()}${e.group ? ` · 「${e.group}」` : ''}` : `${fp.world.book} · ${{ c: '常驻', t: '触发', v: '向量化' }[e.type]}`;
+    const canEdit = !(isP && e.marker), fb = fpFindBarOn();
+    const keys = isP ? '' : `<div class="st-bs-fp-kedit"><label><span>主要关键字</span><input type="text" data-fpkey="0" autocomplete="off" placeholder="用逗号隔开，全角逗号也行"></label>
+        <label title="酒馆里的「可选过滤器」：主要关键字命中后，再按条目设的逻辑（与任意 / 与所有 / 非任何 / 非所有）检查这些词"><span>可选过滤器</span><input type="text" data-fpkey="1" autocomplete="off" placeholder="一般留空"></label></div>`;
+    return { e, canEdit, html: `<div class="st-bs-fp-pv">
+      <div class="st-bs-fp-pvtop">
+      <div class="st-bs-fp-pvh"><h3 class="${e.on ? '' : 'off'}"></h3>
+        <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled' : ''}><i></i></button></div>
+      <div class="st-bs-fp-pvm">${escapeHtml(where)}</div>
+      ${keys}
+      <div class="st-bs-fp-pvbar"><span>${canEdit ? '内容（可直接修改）' : '内容（这是酒馆的占位条目，不能改）'}</span>
+        <button type="button" class="st-bs-sd-exp-btn st-bs-fp-fbtn${fb ? ' is-on' : ''}" data-fp="findbar" title="${fb ? '收起查找' : '在内容里查找'}" aria-pressed="${fb}">${FP_ICON.search}</button>
+        <button type="button" class="st-bs-sd-exp-btn st-bs-pv-tr" title="英译中"><i class="fa-solid fa-language"></i></button>
+        <button type="button" class="st-bs-sd-exp-btn st-bs-pv-gear" title="字号 / 行间距">${TEXT_SIZE_SVG}</button></div>
+      ${fb ? `<div class="st-bs-fp-find">${fpSearch('data-fpfq', '', '在内容里查找', '在内容里查找')}
+        <span class="st-bs-fp-fn" aria-live="polite"></span>
+        ${fpEyeBtn()}
+        <button type="button" class="st-bs-fp-sq" data-fp="fprev" aria-label="上一个" title="上一个">${FP_ICON.up}</button>
+        <button type="button" class="st-bs-fp-sq" data-fp="fnext" aria-label="下一个" title="下一个">${FP_ICON.down}</button></div>` : ''}
+      </div>
+      <div class="st-bs-fp-pvc" data-fpedit aria-label="条目内容" spellcheck="false"></div>
+      <div class="st-bs-fp-edbar"><span data-clean="${canEdit ? '点内容框就能直接改' : ''}" data-dirty="${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}"></span><button type="button" class="st-bs-fp-btn" data-fp="ecancel" title="不保存，回到列表">返回</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave" disabled>保存</button></div>
+      </div>` };
+  }
+
+  /* ----- 预览里的查找：当前这个黄色，其余白色，上一个 / 下一个循环 ----- */
+  function fpUnmark(box) {
+    box.querySelectorAll('mark.st-bs-hl').forEach((m) => m.replaceWith(document.createTextNode(m.textContent)));
+    box.normalize();
+  }
+  function fpFind(scroll) {
+    const box = fpHl.box;
+    if (!box || !box.isConnected) return;
+    fpUnmark(box);
+    const q = fp.fq.trim().toLowerCase(), hl = isHighlightOn();
+    const marks = [];
+    let total = 0;
+    if (q) {
+      const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach((node) => {
+        const text = node.nodeValue, lower = text.toLowerCase();
+        let at = lower.indexOf(q);
+        if (at < 0) return;
+        const frag = document.createDocumentFragment();
+        let i = 0;
+        for (; at !== -1; at = lower.indexOf(q, i)) {
+          total++;
+          if (at > i) frag.appendChild(document.createTextNode(text.slice(i, at)));
+          const m = document.createElement('mark');
+          m.className = 'st-bs-hl';
+          m.textContent = text.slice(at, at + q.length);
+          frag.appendChild(m); marks.push(m);
+          i = at + q.length;
+        }
+        if (i < text.length) frag.appendChild(document.createTextNode(text.slice(i)));
+        if (hl) node.replaceWith(frag);
+      });
+    }
+    const n = total;
+    if (fp.fi >= n) fp.fi = 0;
+    if (fp.fi < 0) fp.fi = n ? n - 1 : 0;
+    const cur = hl ? marks[fp.fi] : null;
+    cur?.classList.add('cur');
+    const pv = box.closest('.st-bs-fp-pv');
+    const cnt = pv?.querySelector('.st-bs-fp-fn');
+    if (cnt) cnt.textContent = q ? (n ? (hl ? `${fp.fi + 1} / ${n}` : `共 ${n}`) : '0 / 0') : '';
+    pv?.querySelectorAll('[data-fp="fprev"],[data-fp="fnext"]').forEach((b) => { b.disabled = !n || !hl; });
+    if (cur && scroll) box.scrollTop = Math.max(0, cur.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientHeight / 3);
+  }
+  function fpFindStep(d) { fp.fi += d; fpFind(true); }
+
+  // 可编辑框里读纯文本（高亮标记不算）
+  const fpReadBox = (box) => (box.innerText ?? box.textContent ?? '').replace(/\r/g, '');
+  function fpDirty() {
+    const d = fp.draft, e = d && fpCurEntry();
+    if (!e) return false;
+    return d.content !== e.content || (fp.tab === 'world' && (d.keys[0] !== e.keys[0] || d.keys[1] !== e.keys[1]));
+  }
+  function fpDirtyBar() {
+    const pv = document.querySelector('#st-bs-fp .st-bs-fp-pv');
+    if (!pv) return;
+    const d = fpDirty();
+    pv.classList.toggle('dirty', d);
+    pv.querySelectorAll('[data-fp="esave"]').forEach((x) => { x.disabled = !d; });
+    const t = pv.querySelector('.st-bs-fp-edbar > span');
+    if (t) t.textContent = d ? t.dataset.dirty : t.dataset.clean;
+  }
+
+  // 手机弹出键盘时，面板底部（保存键）会被键盘盖住：临时把面板挪上来、必要时压矮，键盘收起再还原
+  function fpFitKeyboard() {
+    const win = document.getElementById('st-bs-fp'), vv = window.visualViewport;
+    if (!win || !vv || !win.classList.contains('open')) return;
+    const bottom = vv.offsetTop + vv.height;
+    const act = document.activeElement;
+    const kb = window.innerHeight - vv.height > 120 && win.contains(act);
+    win.classList.toggle('kb', kb);
+    win.classList.toggle('kb-find', kb && act?.dataset?.fpfq != null);
+    if (kb) {
+      if (!win.dataset.kb) win.dataset.kb = JSON.stringify([win.style.top, win.style.height]);
+      const h = Math.min(win.offsetHeight, Math.max(200, vv.height - 8));
+      win.style.height = `${h}px`;
+      win.style.top = `${Math.max(vv.offsetTop + 4, Math.min(win.offsetTop, bottom - h - 4))}px`;
+      requestAnimationFrame(() => { if (win.contains(act)) act.scrollIntoView?.({ block: 'nearest' }); });
+    } else if (win.dataset.kb) {
+      const [t, h] = JSON.parse(win.dataset.kb);
+      delete win.dataset.kb;
+      win.style.top = t; win.style.height = h;
+    }
+  }
+
+  async function fpEditSave() {
+    const d = fp.draft, e = fpCurEntry();
+    if (!d || !e) return;
+    const isP = fp.tab === 'preset';
+    let ok;
+    if (isP) ok = await fpSavePreset(d.id, d.content);
+    else {
+      ok = await fpSaveWorld(d.id, d.content, d.keys.map(fpHalfComma), e.keys);
+      if (ok) await fpLoadWorld(fp.world.book);
+    }
+    if (!ok) return;
+    fp.draft = null;
+    await fpRender();
+    if (isP) setTimeout(() => { if (fp.view === 'preview' && !fpDirty()) fpRender(); }, 900);
+  }
+
+  function fpMountPreview(body, r) {
+    const box = body.querySelector('.st-bs-fp-pvc');
+    body.querySelector('h3').textContent = r.e.name;
+    box.textContent = fp.draft.content;
+    body.querySelectorAll('[data-fpkey]').forEach((inp) => { inp.value = fp.draft.keys[Number(inp.dataset.fpkey)] || ''; });
+    const setEditable = (on) => {
+      if (!on) { box.removeAttribute('contenteditable'); return; }
+      try { box.contentEditable = 'plaintext-only'; } catch (_) { box.contentEditable = 'true'; }
+      if (box.contentEditable !== 'plaintext-only') box.contentEditable = 'true';
+    };
+    setEditable(r.canEdit);
+    // 只能粘贴纯文本
+    box.addEventListener('paste', (ev) => {
+      if (box.contentEditable !== 'true') return;
+      ev.preventDefault();
+      document.execCommand('insertText', false, ev.clipboardData?.getData('text/plain') || '');
+    });
+    mountPvSettings(body.querySelector('.st-bs-pv-gear'), body.querySelector('.st-bs-fp-pvbar'), box);
+    const tr = body.querySelector('.st-bs-pv-tr');
+    if (tr) {
+      // 有没保存的改动时先别翻译，免得译文盖住改动
+      tr.addEventListener('click', (ev) => {
+        if (fpDirty() && !tr.classList.contains('is-on')) { ev.stopImmediatePropagation(); notify('info', '先保存或取消修改，再翻译'); return; }
+        const wait = () => {
+          if (!tr.isConnected) return;
+          if (tr.classList.contains('is-busy')) { setTimeout(wait, 150); return; }
+          const translated = tr.classList.contains('is-on');
+          setEditable(r.canEdit && !translated);
+          fp.fi = 0; fpFind(false);
+        };
+        setTimeout(wait, 50);
+      }, true);
+    }
+    mountPvTranslate(tr, box, fp.draft.content);
+    fpHl.box = box;
+    const fin = body.querySelector('[data-fpfq]');
+    if (fin) fin.value = fp.fq;
+    if (fin && fp.fq.trim()) fpFind(true);
+    fpDirtyBar();
+  }
+
+  async function fpRender() {
+    const win = document.getElementById('st-bs-fp');
+    if (!win || !win.classList.contains('open')) return;
+    const seq = ++fp.renderSeq;
+    const body = win.querySelector('.st-bs-fp-body');
+    const pv = fp.view === 'preview';
+    win.querySelector('[data-fp="back"]').hidden = !pv;
+    win.querySelector('.st-bs-fp-title').textContent = pv ? '条目预览' : '开关方案';
+    win.dataset.tab = fp.tab;
+    const mode = win.querySelector('.fp-mode');
+    mode.hidden = pv;
+    if (pv) fpModeOpen(false);
+    mode.querySelector('.fp-mode-pill > span').textContent = fp.tab === 'preset' ? '预设' : '世界书';
+    mode.querySelectorAll('.fp-mode-opt').forEach((o) => o.setAttribute('aria-checked', String(o.dataset.fpmode === fp.tab)));
+    const diff = fp.tab === 'preset' && !pv ? fpPresetDiff() : null;
+    win.querySelector('.st-bs-fp-foot').classList.toggle('on', Boolean(diff && diff.length));
+
+    const act = document.activeElement;
+    const focusKey = act && body.contains(act) ? (act.dataset.fpq != null ? '[data-fpq]' : act.dataset.fpddq != null ? '[data-fpddq]' : act.dataset.fpfq != null ? '[data-fpfq]' : act.dataset.fpscq != null ? '[data-fpscq]' : act.dataset.fppq != null ? '[data-fppq]' : act.dataset.fpnew != null ? '[data-fpnew]' : null) : null;
+    const caret = focusKey ? act.selectionStart : null;
+    const refocus = () => {
+      if (!focusKey) return;
+      const el = body.querySelector(focusKey);
+      if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch (_) { /* 不支持就算了 */ } }
+    };
+
+    if (pv) {
+      const r = fpPreviewHtml();
+      if (!r) { fp.view = 'list'; return fpRender(); }
+      fpHl.box = null;
+      body.classList.add('pvmode');
+      body.innerHTML = r.html;
+      fpMountPreview(body, r);
+      refocus();
+      return;
+    }
+    const html = fp.tab === 'preset' ? fpPresetHtml() : await fpWorldHtml();
+    if (seq !== fp.renderSeq) return; // 期间又触发了一次渲染，用新的
+    // 同一页里刷新（点开关、折叠等）保持列表滚动位置
+    const old = fpListEl(), keep = fp.keepScroll !== false && old ? old.scrollTop : 0;
+    fp.keepScroll = true;
+    fpHl.box = null;
+    body.classList.remove('pvmode');
+    body.innerHTML = html;
+    const list = fpListEl();
+    if (list) list.scrollTop = keep;
+    refocus();
+    // 选了筛选球：新画的球先是张开的，再收回去，收回动画才看得到
+    if (fp.gooClosing) { fp.gooClosing = false; fpGooOpen(false); }
+    fpAnimResume();
+  }
+
+  function fpOpen({ fromPill = false } = {}) {
+    const win = fpEnsure(), pill = document.getElementById('st-bs-fp-pill'), ui = fpUi();
+    const sz = ui.fpSize;
+    fpSetSize(win, sz ? sz[0] : Math.min(440, window.innerWidth - 16), sz ? sz[1] : Math.min(640, window.innerHeight * 0.6));
+    win.classList.add('open'); pill.classList.remove('open');
+    if (fromPill) fpPlace(win, pill.offsetLeft, pill.offsetTop);
+    else if (Array.isArray(ui.fpPos)) fpPlace(win, ui.fpPos[0], ui.fpPos[1]);
+    else fpPlace(win, (window.innerWidth - win.offsetWidth) / 2, window.innerHeight - win.offsetHeight - 80);
+    fp.world = null;
+    fpRender();
+  }
+
+  function fpClose() {
+    document.getElementById('st-bs-fp')?.classList.remove('open');
+    document.getElementById('st-bs-fp-pill')?.classList.remove('open');
+  }
+
+  // 酒馆里别处改了（预设切换、聊天切换、世界书设置变化、开关变化），面板开着就跟着刷新
+  let fpRefreshTimer = null;
+  function fpRefreshSoon(reloadWorld = false) {
+    if (!document.getElementById('st-bs-fp')?.classList.contains('open') || fp.view === 'preview') return;
+    clearTimeout(fpRefreshTimer);
+    fpRefreshTimer = setTimeout(() => { if (reloadWorld) fp.world = null; fpRender(); }, 250);
+  }
+
+  function mountPanelMenuItem() {
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu) return false;
+    if (document.getElementById('st-bs-fp-menu')) return true;
+    const item = document.createElement('div');
+    item.id = 'st-bs-fp-menu';
+    item.className = 'list-group-item flex-container flexGap5';
+    item.title = '开关预设和世界书的条目、切换方案';
+    item.innerHTML = '<div class="fa-fw fa-solid fa-toggle-on extensionsMenuExtensionButton"></div><span>开关方案面板</span>';
+    item.addEventListener('click', () => {
+      fpOpen();
+      const m = document.getElementById('extensionsMenu');
+      if (m) setTimeout(() => { if (window.$) window.$(m).fadeOut(200); else m.style.display = 'none'; }, 0);
+    });
+    menu.appendChild(item);
+    if (window.visualViewport) {
+      let kt = null;
+      const fit = () => { clearTimeout(kt); kt = setTimeout(fpFitKeyboard, 60); };
+      window.visualViewport.addEventListener('resize', fit);
+      window.visualViewport.addEventListener('scroll', fit);
+      document.addEventListener('focusout', () => setTimeout(fpFitKeyboard, 300));
+      document.addEventListener('focusin', (e) => { if (e.target.closest?.('#st-bs-fp')) setTimeout(fpFitKeyboard, 0); });
+    }
+    window.addEventListener('resize', () => {
+      const win = document.getElementById('st-bs-fp');
+      if (!win?.classList.contains('open')) return;
+      fpSetSize(win, win.offsetWidth, win.offsetHeight);
+      fpPlace(win, win.offsetLeft, win.offsetTop);
+    });
+    return true;
+  }
+
   async function init() {
     try {
       openaiMod = await tryImport(['../../../openai.js', '/scripts/openai.js']);
@@ -4836,6 +5929,9 @@
       ensureDock();
       mountBars();
       bindEvents();
+      let menuTries = 0;
+      const tryMenu = () => { if (!mountPanelMenuItem() && ++menuTries < 20) setTimeout(tryMenu, 500); };
+      tryMenu();
       console.log('[批量编辑与开关方案助手] v1.1.0 已加载');
     } catch (err) {
       console.error('[批量编辑与开关方案助手] 初始化异常:', err);
