@@ -4921,6 +4921,7 @@
       return {
         id: o.identifier,
         name: String(p.name ?? '').trim() || o.identifier,
+        rawName: String(p.name ?? ''),
         content: String(p.content ?? ''),
         on: o.enabled !== false,
         locked: typeof pm.isPromptToggleAllowed === 'function' ? !pm.isPromptToggleAllowed(p) : false,
@@ -4946,6 +4947,7 @@
     const entries = Object.entries(data?.entries || {}).map(([uid, e]) => ({
       id: String(uid),
       name: String(e.comment || '').trim() || (Array.isArray(e.key) ? e.key.join(', ') : '') || `#${uid}`,
+      rawName: String(e.comment ?? ''),
       content: String(e.content ?? ''),
       keys: [(Array.isArray(e.key) ? e.key : []).join(', '), (Array.isArray(e.keysecondary) ? e.keysecondary : []).join(', ')],
       on: !e.disable,
@@ -5009,10 +5011,11 @@
   }
 
   // 预览里改内容：预设写回条目后点酒馆自己的「保存预设」；世界书直接写文件
-  async function fpSavePreset(id, text) {
+  async function fpSavePreset(id, text, name) {
     const pm = getPM(), p = (pm?.serviceSettings?.prompts || []).find((x) => x.identifier === id);
     if (!p) return notify('error', '找不到这个预设条目'), false;
     p.content = text;
+    if (name != null && name !== String(p.name ?? '')) p.name = name;
     pm.render?.(false); pm.saveServiceSettings?.();
     const btn = document.getElementById('update_oai_preset');
     if (btn) btn.click(); else notify('warning', '内容已改，但没找到酒馆的「保存预设」按钮，请手动保存');
@@ -5028,7 +5031,7 @@
     return out;
   }
 
-  async function fpSaveWorld(id, content, keys, origKeys) {
+  async function fpSaveWorld(id, content, keys, origKeys, name) {
     const book = fp.world?.book;
     const { load: loadWI, save: saveWI } = wiApi();
     if (!book || !loadWI || !saveWI) return notify('error', '无法访问世界书接口'), false;
@@ -5036,6 +5039,7 @@
     const e = data?.entries?.[id];
     if (!e) return notify('error', '找不到这个世界书条目'), false;
     e.content = content;
+    if (name != null && name !== String(e.comment ?? '')) e.comment = name;
     // 没动过的触发词原样保留，免得被重新拆分
     if (keys[0] !== origKeys[0]) e.key = fpSplitKeys(keys[0]);
     if (keys[1] !== origKeys[1]) e.keysecondary = fpSplitKeys(keys[1]);
@@ -5253,6 +5257,7 @@
       else if (t.dataset.fppq != null) { fp.pddq = t.value; fpRender(); }
       else if (t.dataset.fpfq != null) { fp.fq = t.value; fp.fi = 0; fpFind(true); }
       else if (t.dataset.fpedit != null && fp.draft) { fp.draft.content = fpReadBox(t); fpDirtyBar(); }
+      else if (t.dataset.fpname != null && fp.draft) { fp.draft.name = t.value; fpDirtyBar(); }
       else if (t.dataset.fpkey != null && fp.draft) {
         if (t.value.includes('，')) { const c = t.selectionStart; t.value = fpHalfComma(t.value); try { t.setSelectionRange(c, c); } catch (_) { /* 无所谓 */ } }
         fp.draft.keys[Number(t.dataset.fpkey)] = t.value;
@@ -5262,10 +5267,13 @@
     body.addEventListener('keydown', (e) => {
       if (e.target.dataset.fpfq != null && e.key === 'Enter') { e.preventDefault(); fpFindStep(e.shiftKey ? -1 : 1); }
       if (e.target.dataset.fpnew != null && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fpSchemeNew(); }
+      if (e.target.dataset.fpname != null && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); }
     });
   }
 
   const fpListEl = () => document.querySelector('#st-bs-fp .st-bs-fp-list');
+  // 预览的草稿：名字、内容、触发词都先改在这里，点「保存」才写回去
+  const fpNewDraft = (e) => ({ id: e.id, name: e.rawName ?? e.name, content: e.content, keys: (e.keys || ['', '']).slice() });
 
   /* ----- 只切 CSS 类的小交互（不重画面板，动画才完整） ----- */
   function fpModeOpen(open) {
@@ -5350,7 +5358,7 @@
     if (b.dataset.pv) {
       fp.scroll = list ? list.scrollTop : 0; fp.view = 'preview'; fp.pv = b.dataset.pv;
       const e = fpCurEntry();
-      fp.draft = e ? { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() } : null;
+      fp.draft = e ? fpNewDraft(e) : null;
       fp.fq = fp.q[fp.tab].trim(); fp.fi = 0;
       return fpRender();
     }
@@ -5662,14 +5670,14 @@
     const isP = fp.tab === 'preset';
     const e = fpCurEntry();
     if (!e) return null;
-    if (!fp.draft || fp.draft.id !== e.id) fp.draft = { id: e.id, content: e.content, keys: (e.keys || ['', '']).slice() };
+    if (!fp.draft || fp.draft.id !== e.id) fp.draft = fpNewDraft(e);
     const where = isP ? `${getPresetName()}${e.group ? ` · 「${e.group}」` : ''}` : `${fp.world.book} · ${{ c: '常驻', t: '触发', v: '向量化' }[e.type]}`;
     const canEdit = !(isP && e.marker), fb = fpFindBarOn();
     const keys = isP ? '' : `<div class="st-bs-fp-kedit"><label><span>主要关键字</span><input type="text" data-fpkey="0" autocomplete="off" placeholder="用逗号隔开，全角逗号也行"></label>
         <label title="酒馆里的「可选过滤器」：主要关键字命中后，再按条目设的逻辑（与任意 / 与所有 / 非任何 / 非所有）检查这些词"><span>可选过滤器</span><input type="text" data-fpkey="1" autocomplete="off" placeholder="一般留空"></label></div>`;
     return { e, canEdit, html: `<div class="st-bs-fp-pv">
       <div class="st-bs-fp-pvtop">
-      <div class="st-bs-fp-pvh"><h3 class="${e.on ? '' : 'off'}"></h3>
+      <div class="st-bs-fp-pvh"><input type="text" class="st-bs-fp-pvname${e.on ? '' : ' off'}" data-fpname aria-label="条目名字" autocomplete="off" enterkeyhint="done" placeholder="${isP ? '条目名字' : '没写名字（列表里用触发词显示）'}"${canEdit ? '' : ' readonly title="酒馆的占位条目，名字不能改"'}>
         <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled' : ''}><i></i></button></div>
       <div class="st-bs-fp-pvm">${escapeHtml(where)}</div>
       ${keys}
@@ -5684,7 +5692,7 @@
         <button type="button" class="st-bs-fp-sq" data-fp="fnext" aria-label="下一个" title="下一个">${FP_ICON.down}</button></div>` : ''}
       </div>
       <div class="st-bs-fp-pvc" data-fpedit aria-label="条目内容" spellcheck="false"></div>
-      <div class="st-bs-fp-edbar"><span data-clean="${canEdit ? '点内容框就能直接改' : ''}" data-dirty="${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}"></span><button type="button" class="st-bs-fp-btn" data-fp="ecancel" title="不保存，回到列表">返回</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave" disabled>保存</button></div>
+      <div class="st-bs-fp-edbar"><span data-clean="${canEdit ? '名字和内容都能直接改' : ''}" data-dirty="${isP ? '有改动没保存。保存会一并点酒馆的「保存预设」' : '有改动没保存。保存后直接写进世界书'}"></span><button type="button" class="st-bs-fp-btn" data-fp="ecancel" title="不保存，回到列表">返回</button><button type="button" class="st-bs-fp-btn pri" data-fp="esave" disabled>保存</button></div>
       </div>` };
   }
 
@@ -5741,7 +5749,7 @@
   function fpDirty() {
     const d = fp.draft, e = d && fpCurEntry();
     if (!e) return false;
-    return d.content !== e.content || (fp.tab === 'world' && (d.keys[0] !== e.keys[0] || d.keys[1] !== e.keys[1]));
+    return d.content !== e.content || d.name !== e.rawName || (fp.tab === 'world' && (d.keys[0] !== e.keys[0] || d.keys[1] !== e.keys[1]));
   }
   function fpDirtyBar() {
     const pv = document.querySelector('#st-bs-fp .st-bs-fp-pv');
@@ -5780,9 +5788,9 @@
     if (!d || !e) return;
     const isP = fp.tab === 'preset';
     let ok;
-    if (isP) ok = await fpSavePreset(d.id, d.content);
+    if (isP) ok = await fpSavePreset(d.id, d.content, d.name);
     else {
-      ok = await fpSaveWorld(d.id, d.content, d.keys.map(fpHalfComma), e.keys);
+      ok = await fpSaveWorld(d.id, d.content, d.keys.map(fpHalfComma), e.keys, d.name);
       if (ok) await fpLoadWorld(fp.world.book);
     }
     if (!ok) return;
@@ -5793,7 +5801,7 @@
 
   function fpMountPreview(body, r) {
     const box = body.querySelector('.st-bs-fp-pvc');
-    body.querySelector('h3').textContent = r.e.name;
+    body.querySelector('[data-fpname]').value = fp.draft.name;
     box.textContent = fp.draft.content;
     body.querySelectorAll('[data-fpkey]').forEach((inp) => { inp.value = fp.draft.keys[Number(inp.dataset.fpkey)] || ''; });
     const setEditable = (on) => {
