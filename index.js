@@ -2459,8 +2459,8 @@
     markRecordedSoon();
   }
 
-  /* ---------- 存过底的条目：名字用主题色（原生预设列表 + 开关方案面板） ---------- */
-  // 当前预设里有存底记录的条目 id：融合/插入时记下的 → 在本预设里存底的那条 → 名字（去🌈）和内容都一样的
+  /* ---------- 记录表里存着的条目：名字用主题色（原生预设列表 + 开关方案面板） ---------- */
+  // 当前预设里在记录表里存着的条目 id：融合/插入时记下的 → 在本预设里存底的那条 → 名字（去🌈）和内容都一样的
   function recordedIdsInCurrent() {
     const out = new Set(), pm = getPM(), prompts = pm?.serviceSettings?.prompts || [];
     if (!prompts.length) return out;
@@ -2477,7 +2477,73 @@
     });
     return out;
   }
+  // 酒馆原生的条目编辑框：打开哪条就看记录表里有没有它，名字框跟着变色（关着的浅一档）
+  // 包一层 promptManager 的 loadPromptIntoEditForm / clearEditForm，不管是谁打开的编辑框（原生按钮、BaiBai 菜单）都能对上
+  function hookPromptEditForm() {
+    const pm = getPM();
+    if (!pm || pm.__stBsRecHook || typeof pm.loadPromptIntoEditForm !== 'function') return;
+    pm.__stBsRecHook = true;
+    const field = () => document.getElementById(`${pm.configuration?.prefix || 'completion_'}prompt_manager_popup_entry_form_name`);
+    const load = pm.loadPromptIntoEditForm, clear = pm.clearEditForm;
+    pm.loadPromptIntoEditForm = function (prompt, ...rest) {
+      const out = load.call(this, prompt, ...rest);
+      try {
+        const f = field(), id = prompt?.identifier;
+        if (f) {
+          f.dataset.stBsId = id || '';
+          markEditFormName();
+        }
+      } catch (_) { /* 只是上色，出错不影响酒馆 */ }
+      return out;
+    };
+    if (typeof clear === 'function') {
+      pm.clearEditForm = function (...a) {
+        const f = field();
+        if (f) { delete f.dataset.stBsId; f.classList.remove('st-bs-has-rec', 'st-bs-rec-off'); }
+        return clear.apply(this, a);
+      };
+    }
+  }
+  function markEditFormName() {
+    const pm = getPM(), f = document.getElementById(`${pm?.configuration?.prefix || 'completion_'}prompt_manager_popup_entry_form_name`);
+    const id = f?.dataset.stBsId;
+    if (!f || !id) return;
+    const rec = recordedIdsInCurrent().has(id);
+    const on = (getPresetOrder() || []).find((o) => o.identifier === id)?.enabled !== false;
+    f.classList.toggle('st-bs-has-rec', rec);
+    f.classList.toggle('st-bs-rec-off', rec && !on);
+  }
+  // 世界书里在记录表里存着的条目 uid：在这本书里存底的那条 → 名字（去🌈）和内容都一样的
+  function recordedWorldUids(book, entries) {
+    const out = new Set();
+    if (!book || !entries) return out;
+    const byNameContent = new Map();
+    Object.entries(entries).forEach(([u, e]) => {
+      const k = `${stripRainbow(worldEntryName(e))}\u0000${e?.content || ''}`;
+      if (!byNameContent.has(k)) byNameContent.set(k, String(u));
+    });
+    Object.values(getRecords('world')).forEach((r) => {
+      if (!r?.entry) return;
+      let u = r.sourceBook === book && r.srcUid != null && hasOwn(entries, String(r.srcUid)) ? String(r.srcUid) : null;
+      if (!u) u = byNameContent.get(`${stripRainbow(recTitle(r))}\u0000${r.entry.content || ''}`) || null;
+      if (u) out.add(u);
+    });
+    return out;
+  }
+  // 原生世界书编辑页：记录表里存着的条目，标题框用主题色（关着的浅一档，靠酒馆自己的 disabledWIEntry）
+  async function markRecordedWorldRows() {
+    const rows = document.querySelectorAll('#world_popup_entries_list .world_entry[uid]');
+    if (!rows.length) return;
+    const book = getWorldName(), { load: loadWI } = wiApi();
+    const data = book && loadWI ? await loadWI(book).catch(() => null) : null;
+    const rec = recordedWorldUids(book, data?.entries);
+    document.querySelectorAll('#world_popup_entries_list .world_entry[uid]')
+      .forEach((el) => el.classList.toggle('st-bs-has-rec', rec.has(String(el.getAttribute('uid')))));
+  }
   function markRecordedRows() {
+    hookPromptEditForm();
+    markEditFormName();
+    markRecordedWorldRows();
     const rows = document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]');
     if (!rows.length) return;
     const rec = recordedIdsInCurrent();
@@ -2489,8 +2555,9 @@
     clearTimeout(markRecTimer);
     markRecTimer = setTimeout(() => {
       markRecordedRows();
-      // 有存底的条目变了才刷新面板（saveRecords 也用来存面板位置等，别每次都重画）
-      const sig = Array.from(recordedIdsInCurrent()).sort().join('|');
+      // 记录表里存着的条目变了才刷新面板（saveRecords 也用来存面板位置等，别每次都重画）
+      const wr = Object.values(getRecords('world')).map((r) => `${r?.name}\u0000${r?.sourceBook}\u0000${r?.srcUid}`).sort().join('|');
+      const sig = `${Array.from(recordedIdsInCurrent()).sort().join('|')}\u0001${wr}`;
       if (sig !== markRecSig) { markRecSig = sig; fpRefreshSoon(); }
     }, 120);
   }
@@ -4813,7 +4880,9 @@
     }).observe(pRoot, { childList: true, subtree: true });
 
     const wList = document.querySelector('#world_popup_entries_list');
+    let wrt = null;
     if (wList) new MutationObserver(() => {
+      clearTimeout(wrt); wrt = setTimeout(markRecordedWorldRows, 120);
       if (!state.world.bulk) return;
       clearTimeout(wt); wt = setTimeout(() => { injectCheckboxes('world'); updateDockUI(); }, 70);
     }).observe(wList, { childList: true });
@@ -4984,6 +5053,7 @@
   async function fpLoadWorld(book) {
     const { load: loadWI } = wiApi();
     const data = book && loadWI ? await loadWI(book) : null;
+    const recUids = recordedWorldUids(book, data?.entries);
     const entries = Object.entries(data?.entries || {}).map(([uid, e]) => ({
       id: String(uid),
       name: String(e.comment || '').trim() || (Array.isArray(e.key) ? e.key.join(', ') : '') || `#${uid}`,
@@ -4992,6 +5062,7 @@
       keys: [(Array.isArray(e.key) ? e.key : []).join(', '), (Array.isArray(e.keysecondary) ? e.keysecondary : []).join(', ')],
       on: !e.disable,
       type: fpWorldType(e),
+      rec: recUids.has(String(uid)),
       order: Number(e.displayIndex ?? e.order ?? uid),
     })).sort((a, b) => a.order - b.order);
     fp.world = { book, entries };
@@ -5496,8 +5567,7 @@
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.fpk[fp.tab] = true; fp.keepScroll = false; fp.gooClosing = true; return fpRender(); }
     if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
-      fp.book = b.dataset.book; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
-      fpUi().fpBook = fp.book; saveRecords();
+      fp.book = b.dataset.book || null; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
       await fpLoadWorld(fp.book);
       return fpRender();
     }
@@ -5511,7 +5581,7 @@
   }
 
   const fpEntryRow = (e) => `
-    <div class="st-bs-fp-ent${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}"${e.rec ? ' title="这条有存底记录"' : ''}>
+    <div class="st-bs-fp-ent${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}"${e.rec ? ' title="记录表里存着这条"' : ''}>
       <button type="button" class="st-bs-fp-eb" data-pv="${escapeHtml(e.id)}">${e.type ? `<span class="st-bs-fp-dot t-${e.type}" aria-hidden="true"></span>` : ''}
         <span class="st-bs-fp-et"><span class="st-bs-fp-en">${markHtml(e.name, fp.q[fp.tab].trim())}</span><span class="st-bs-fp-es">${previewHtml(e.content, fp.q[fp.tab].trim())}</span></span></button>
       <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled title="酒馆不允许关这个条目"' : ''}><i></i></button>
@@ -5669,22 +5739,26 @@
     const m = all.filter((n) => !q || n.toLowerCase().includes(q));
     const used = m.filter((n) => Object.keys(fpBookUses(n)).length), rest = m.filter((n) => !used.includes(n));
     const item = (n) => `<button type="button" data-book="${escapeHtml(n)}" class="${n === fp.book ? 'cur' : ''}"><span class="st-bs-fp-ddn">${escapeHtml(n)}</span>${fpTags(n)}</button>`;
+    const none = q ? '' : `<button type="button" data-book="" class="${fp.book ? '' : 'cur'}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span></button>`;
     return `<div class="st-bs-fp-ddp">${fpSearch('data-fpddq', fp.ddq, `搜索世界书（共 ${all.length} 本）`, '搜索世界书')}
-      <div class="st-bs-fp-ddl">${used.length ? `<h4>这个聊天在用</h4>${used.map(item).join('')}` : ''}${rest.length ? `<h4>其他</h4>${rest.map(item).join('')}` : ''}${m.length ? '' : '<div class="st-bs-fp-empty">没有这本世界书</div>'}</div></div>`;
+      <div class="st-bs-fp-ddl">${none}${used.length ? `<h4>这个聊天在用</h4>${used.map(item).join('')}` : ''}${rest.length ? `<h4>其他</h4>${rest.map(item).join('')}` : ''}${m.length ? '' : '<div class="st-bs-fp-empty">没有这本世界书</div>'}</div></div>`;
   }
 
+  // 刷新网页后先停在「--- 选择以编辑 ---」，不默认打开哪本书；同一次网页里选过的书，关掉面板再开还在
+  const FP_NO_BOOK = '--- 选择以编辑 ---';
   function fpPickDefaultBook() {
-    const names = fpWorldNames();
-    if (fp.book && names.includes(fp.book)) return fp.book;
-    const saved = fpUi().fpBook;
-    if (saved && names.includes(saved)) return saved;
-    return names.find((n) => Object.keys(fpBookUses(n)).length) || names[0] || null;
+    return fp.book && fpWorldNames().includes(fp.book) ? fp.book : null;
   }
 
   async function fpWorldHtml() {
     const names = fpWorldNames();
     if (!names.length) return fpSplit('', '<div class="st-bs-fp-empty">还没有任何世界书。</div>');
     fp.book = fpPickDefaultBook();
+    if (!fp.book) {
+      fp.world = null;
+      const pick = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
+      return fpSplit(pick, '<div class="st-bs-fp-empty">在上面选一本世界书开始编辑</div>');
+    }
     if (!fp.world || fp.world.book !== fp.book) await fpLoadWorld(fp.book);
     const u = fpBookUses(fp.book), ch = fpCharFile(), ctx = getCtx();
     let top = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${escapeHtml(fp.book)}</span><span class="st-bs-fp-tags">${fpTags(fp.book)}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
@@ -5717,7 +5791,7 @@
         <label title="酒馆里的「可选过滤器」：主要关键字命中后，再按条目设的逻辑（与任意 / 与所有 / 非任何 / 非所有）检查这些词"><span>可选过滤器</span><input type="text" data-fpkey="1" autocomplete="off" placeholder="一般留空"></label></div>`;
     return { e, canEdit, html: `<div class="st-bs-fp-pv">
       <div class="st-bs-fp-pvtop">
-      <div class="st-bs-fp-pvh"><input type="text" class="st-bs-fp-pvname${e.on ? '' : ' off'}" data-fpname aria-label="条目名字" autocomplete="off" enterkeyhint="done" placeholder="${isP ? '条目名字' : '没写名字（列表里用触发词显示）'}"${canEdit ? '' : ' readonly title="酒馆的占位条目，名字不能改"'}>
+      <div class="st-bs-fp-pvh"><input type="text" class="st-bs-fp-pvname${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}" data-fpname aria-label="条目名字" autocomplete="off" enterkeyhint="done" placeholder="${isP ? '条目名字' : '没写名字（列表里用触发词显示）'}"${canEdit ? '' : ' readonly title="酒馆的占位条目，名字不能改"'}>
         <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled' : ''}><i></i></button></div>
       <div class="st-bs-fp-pvm">${escapeHtml(where)}</div>
       ${keys}
