@@ -5565,7 +5565,7 @@
     }
     if (b.dataset.fp === 'esave') return fpEditSave();
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.fpk[fp.tab] = true; fp.keepScroll = false; fp.gooClosing = true; return fpRender(); }
-    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
+    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd && !fpTouch()) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
       fp.book = b.dataset.book || null; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
       await fpLoadWorld(fp.book);
@@ -5746,6 +5746,8 @@
 
   // 刷新网页后先停在「--- 选择以编辑 ---」，不默认打开哪本书；同一次网页里选过的书，关掉面板再开还在
   const FP_NO_BOOK = '--- 选择以编辑 ---';
+  // 手机（触屏、没有鼠标悬停）：展开书本下拉不自动聚焦搜索框，免得一点就弹键盘把面板顶上去
+  const fpTouch = () => window.matchMedia?.('(hover: none) and (pointer: coarse)').matches === true;
   function fpPickDefaultBook() {
     return fp.book && fpWorldNames().includes(fp.book) ? fp.book : null;
   }
