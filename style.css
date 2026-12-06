@@ -2274,10 +2274,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   color: var(--fp-ink); font-size: 15px; font-weight: 500; text-align: left;
 }
 .st-bs-fp-scb .st-bs-fp-ddn { flex: 1; }
-.st-bs-fp-scb svg { flex: none; color: var(--fp-em); transition: transform 0.16s ease; }
-.st-bs-fp-scb[aria-expanded="true"] svg { transform: rotate(180deg); color: var(--fp-acc); }
 .st-bs-fp-scf.match .st-bs-fp-scb { color: var(--fp-acc); font-weight: 700; }
-.st-bs-fp-scb:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* 刷新键：追尾旋转 */
 .st-bs-fp-ic {
@@ -2325,21 +2322,10 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-ddl h4 { margin: 6px 6px 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: var(--fp-em); }
 .st-bs-fp-link { border: 0; background: none; padding: 0 2px; color: var(--fp-acc); text-decoration: underline; font-size: inherit; font-weight: 600; }
 
-/* 世界书选书与挂载 */
-.st-bs-fp-dd { margin-bottom: 8px; }
-.st-bs-fp-ddb {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px;
-  padding: 6px 2px; border: 0; border-bottom: 1.5px solid var(--fp-line-hi); border-radius: 0;
-  background: transparent; font-size: 15.5px; font-weight: 600; text-align: left;
-}
-.st-bs-fp-ddb .st-bs-fp-ddn { flex: 1; }
-/* 「--- 选择以编辑 ---」居中：按钮里左边补上箭头 + 间距的宽度，看起来在整行正中 */
+/* 世界书书单里「--- 选择以编辑 ---」居中 */
 .st-bs-fp-nobook .st-bs-fp-ddn { text-align: center; }
-.st-bs-fp-ddb.st-bs-fp-nobook .st-bs-fp-ddn { padding-left: 22px; }
-.st-bs-fp-ddb[aria-expanded="true"] { border-bottom-color: var(--fp-acc); }
-.st-bs-fp-ddb svg { flex: none; color: var(--fp-em); transition: transform 0.16s ease; }
-.st-bs-fp-ddb[aria-expanded="true"] svg { transform: rotate(180deg); color: var(--fp-acc); }
-.st-bs-fp-tags { display: flex; gap: 4px; }
+
+/* 世界书挂载 */
 .st-bs-fp-bind { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .st-bs-fp-bl { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; color: var(--fp-em); }
 .st-bs-fp-bt {
