@@ -5439,7 +5439,27 @@
     if (open) fpPopClose();
     const trig = pill.querySelector('.fp-srch-trig'), inp = pill.querySelector('input');
     trig.setAttribute('aria-expanded', String(open));
-    if (anim) fpPlayAnim(trig, 650);
+    // 两拍：搜索胶囊先丝滑长满（放大镜不动），停稳后放大镜再原地扫一下；收起时不扫
+    clearTimeout(fp.magT);
+    pill.classList.remove('is-grow');
+    if (pill._fpEnd) { pill.removeEventListener('transitionend', pill._fpEnd); pill._fpEnd = null; }
+    if (open && anim) {
+      pill.classList.add('is-grow');
+      const go = () => {
+        clearTimeout(fp.magT);
+        if (pill._fpEnd) { pill.removeEventListener('transitionend', pill._fpEnd); pill._fpEnd = null; }
+        pill.classList.remove('is-grow');
+        if (trig.isConnected && pill.classList.contains('is-open')) fpPlayAnim(trig, 650);
+      };
+      pill._fpEnd = (ev) => { if (ev.target === pill && ev.propertyName === 'width') go(); };
+      pill.addEventListener('transitionend', pill._fpEnd);
+      fp.magT = setTimeout(go, 720);
+    } else if (!open) {
+      trig.classList.remove('is-anim'); clearTimeout(trig._fpT);
+      // 刚点收起时鼠标还停在放大镜上：等移开后才恢复悬停扫描
+      pill.classList.add('is-shut');
+      trig.addEventListener('pointerleave', () => pill.classList.remove('is-shut'), { once: true });
+    }
     if (open) {
       fpGooOpen(false);
       // 直接在点击里聚焦，iPhone 才会弹键盘；preventScroll 免得长出来时页面乱跳
@@ -5922,8 +5942,10 @@
     const hit = o.bookHit ? `<button type="button" class="fp-book-hit" data-fp="dd" aria-haspopup="listbox" aria-expanded="${fp.dd}" aria-label="换世界书"></button>` : '';
     const pop = o.bookHit || o.nobook ? (fp.dd ? fpDropdown() : '') : '';
     // 右侧按钮：平时收着（最右边显示竖三点），在胶囊上左滑跟手滑出、右滑收回
-    const right = !tools ? '' : `<span class="fp-bar-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      <div class="fp-bar-acts"><div class="fp-bar-acts-in"><span class="fp-bar-div" aria-hidden="true"></span>${o.foldBtn || ''}
+    // 预设页（有分组时）：竖线 + 双箭头常驻在最右端，左滑只从它右边滑出放大镜和筛选球；世界书页最右端是竖三点
+    const fold = o.foldBtn || '';
+    const right = !tools ? '' : `${fold ? `<span class="fp-bar-div" aria-hidden="true"></span>${fold}` : '<span class="fp-bar-dots" aria-hidden="true"><i></i><i></i><i></i></span>'}
+      <div class="fp-bar-acts"><div class="fp-bar-acts-in">${fold ? '<span class="fp-acts-gap" aria-hidden="true"></span>' : '<span class="fp-bar-div" aria-hidden="true"></span>'}
       <div class="fp-srch-spacer" aria-hidden="true"></div>
       <div class="fp-goo-wrap${gOpen ? ' is-open' : ''}" data-val="${val}">
         <div class="fp-goo-blobs" aria-hidden="true">${['all', 'on', 'off', 'main'].map((k) => `<span class="fp-goo-blob" data-k="${k}"></span>`).join('')}</div>
@@ -5941,7 +5963,7 @@
     // 世界书页左 1/3 选书区的琉璃弧光边（下短上长）：平时静止，点选书时沿左弧转一圈；书单开着微亮
     const beam = o.bookHit || o.nobook ? `<div class="fp-beam-clip" aria-hidden="true"><div class="fp-beam-glow"><div class="fp-beam-glow-blur"><div class="fp-beam-glow-ring"><div class="fp-beam-spin"></div></div></div></div><div class="fp-beam-rim"><div class="fp-beam-spin"></div></div></div>` : '';
     const isBook = beam && fp.dd;
-    const aw = o.foldBtn ? 118 : 82;
+    const aw = 82;
     const st = tools ? ` style="--act-p:${acts ? 1 : 0};--act-w:${aw}px"` : '';
     return `<div class="fp-bar${fp.drawer ? ' drawer-open' : ''}${open ? ' srch-open' : ''}${isBook ? ' is-book' : ''}${acts ? ' act-full' : ''}"${st}>${beam}${pill}${hit}${right}${pop}</div>`;
   }

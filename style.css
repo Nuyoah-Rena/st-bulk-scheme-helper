@@ -2486,10 +2486,11 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 /* 折叠全部：无边框双箭头，不转圈，只错峰淡亮 + 往前顶一顶 */
 .fp-fa {
   position: relative; z-index: 2; flex: none; width: 34px; height: 36px; padding: 0; border: 0; border-radius: 50%;
-  background: transparent; color: var(--fp-ink); display: grid; place-items: center;
+  background: transparent; color: var(--fp-acc); display: grid; place-items: center;
   transition: color 0.2s ease, opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.fp-fa:hover { color: var(--fp-acc); }
+.fp-acts-gap { flex: none; width: 4px; height: 1px; }
+.fp-bar .fp-fa { color: var(--fp-acc); } /* 压过 .st-bs-fp button 的 color: inherit */
 .fp-fa svg { width: 18px; height: 18px; display: block; overflow: visible; }
 .fp-fa-g { transform-origin: 12px 12px; }
 .fp-fa.is-folded .fp-fa-g { transform: rotate(180deg); }
@@ -2555,7 +2556,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   82% { transform: translate(-0.4px, 0) rotate(-3deg) scale(1); }
   100% { transform: translate(0, 0) rotate(0deg) scale(1); }
 }
-.fp-srch-trig:hover svg, .fp-srch-trig.is-anim svg { animation: fp-mag-scan 0.62s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fp-srch-pill:not(.is-open):not(.is-grow):not(.is-shut) .fp-srch-trig:hover svg, .fp-srch-trig.is-anim svg { animation: fp-mag-scan 0.62s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .fp-srch-pill.has-val:not(.is-open) .fp-srch-trig::after { content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--fp-acc); }
 .fp-srch-pill input {
   flex: 1; height: 36px; margin: 0; padding: 0 2px; border: 0; background: none;
