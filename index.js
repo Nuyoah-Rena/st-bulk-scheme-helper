@@ -5463,6 +5463,7 @@
     if (!fp.dd || fp.tab !== 'world') return;
     fp.dd = false; fp.ddq = '';
     document.querySelector('#st-bs-fp .fp-bar > .st-bs-fp-ddp')?.remove();
+    document.querySelector('#st-bs-fp .fp-bar')?.classList.remove('is-book');
     document.querySelectorAll('#st-bs-fp .fp-bar [data-fp="dd"]').forEach((x) => x.setAttribute('aria-expanded', 'false'));
   }
   // 书单弹层最多到面板底部（键盘弹起面板变矮时也跟着算）
@@ -5506,7 +5507,7 @@
     if (!p) return;
     if (open) {
       fpSrchOpen(false); fpGooOpen(false);
-      if (fp.dd && fp.tab === 'world') { fp.dd = false; fp.ddq = ''; document.querySelector('#st-bs-fp .fp-bar > .st-bs-fp-ddp')?.remove(); document.querySelectorAll('#st-bs-fp .fp-bar [data-fp="dd"]').forEach((x) => x.setAttribute('aria-expanded', 'false')); }
+      fpPopClose();
     }
     const full = fpDrawerFull(p);
     if (!open && p.dr.style.height === 'auto') { p.dr.style.height = `${p.dr.offsetHeight}px`; void p.dr.offsetHeight; }
@@ -5730,7 +5731,7 @@
     }
     if (b.dataset.fp === 'esave') return fpEditSave();
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.fpk[fp.tab] = true; fp.keepScroll = false; fp.gooClosing = true; return fpRender(); }
-    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; if (fp.dd) { fpSrchOpen(false); fpGooOpen(false); } await fpRender(); if (fp.dd && !fpTouch()) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
+    if (b.dataset.fp === 'dd') { if (fp.tab === 'world') fpAnimLater('.fp-bar', 1100); fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; if (fp.dd) { fpSrchOpen(false); fpGooOpen(false); } await fpRender(); if (fp.dd && !fpTouch()) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
       fp.book = b.dataset.book || null; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
       await fpLoadWorld(fp.book);
@@ -5855,7 +5856,10 @@
           <button type="button" class="fp-goo-btn" data-k="main" data-fp="goo" aria-expanded="${gOpen}" aria-label="${gOpen ? '收起筛选' : '展开筛选'}" title="筛选：${{ none: '全部', all: '全部', on: '开', off: '关' }[val]}">${fpGooMain(gOpen, val)}</button>
         </div>
       </div>`;
-    return `<div class="fp-bar${fp.drawer ? ' drawer-open' : ''}${open ? ' srch-open' : ''}">${pill}${right}${pop}</div>`;
+    // 世界书页左 1/3 选书区的琉璃弧光边（下短上长）：平时静止，点选书时沿左弧转一圈；书单开着微亮
+    const beam = o.bookHit || o.nobook ? `<div class="fp-beam-clip" aria-hidden="true"><div class="fp-beam-glow"><div class="fp-beam-glow-blur"><div class="fp-beam-glow-ring"><div class="fp-beam-spin"></div></div></div></div><div class="fp-beam-rim"><div class="fp-beam-spin"></div></div></div>` : '';
+    const isBook = beam && fp.dd;
+    return `<div class="fp-bar${fp.drawer ? ' drawer-open' : ''}${open ? ' srch-open' : ''}${isBook ? ' is-book' : ''}">${beam}${pill}${right}${pop}</div>`;
   }
 
   const fpPass = (e) => {

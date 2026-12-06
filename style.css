@@ -2133,6 +2133,13 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   --fp-orb-idle: color-mix(in srgb, var(--fp-ink) 17%, var(--fp-bg));
   --fp-bar-bg: color-mix(in srgb, var(--fp-ink) 9%, var(--fp-bg));
   /* 世界书挂载的红绿灯（语义色）：全局红、角色绿、当前聊天黄 */
+  /* 选书区琉璃弧光的三段色：从主题强调色派生（不支持 oklch 相对颜色时用 color-mix） */
+  --fp-beam-c1: color-mix(in srgb, var(--fp-acc) 78%, var(--fp-ink));
+  --fp-beam-core: var(--fp-acc);
+  --fp-beam-c2: color-mix(in srgb, var(--fp-acc) 68%, var(--fp-bg));
+  --fp-beam-c1: oklch(from var(--fp-acc) calc(l + 0.08) calc(c * 1.15) calc(h - 28));
+  --fp-beam-core: oklch(from var(--fp-acc) calc(l + 0.14) calc(c * 1.2) h);
+  --fp-beam-c2: oklch(from var(--fp-acc) calc(l + 0.06) calc(c * 1.15) calc(h + 28));
   --fp-tl-g: #e85d56;
   --fp-tl-c: #3ec26d;
   --fp-tl-t: #eab232;
@@ -2383,8 +2390,52 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 }
 .fp-bar.drawer-open { border-color: color-mix(in srgb, var(--fp-acc) 36%, transparent); }
 
+/* ===== 世界书页左 1/3 选书区：BorderBeam「下短上长」琉璃弧光边（零阴影） ===== */
+/* 148deg 倾角遮罩把右边 2/3 砍掉并淡出：上边延伸约 1/3，下边短一半，两头淡中间深 */
+.fp-beam-clip {
+  position: absolute; inset: -1px; border-radius: 999px; pointer-events: none; z-index: 1;
+  -webkit-mask-image: linear-gradient(148deg, #000 0%, #000 15%, transparent 31%);
+  mask-image: linear-gradient(148deg, #000 0%, #000 15%, transparent 31%);
+  opacity: 0.92; transition: opacity 0.3s ease;
+}
+.fp-bar.is-book .fp-beam-clip { opacity: 1; }
+.fp-bar.drawer-open .fp-beam-clip { opacity: 0.22; }
+.fp-bar.srch-open .fp-beam-clip { opacity: 0; }
+/* 3 段主题色锥形光盘（重心偏左上弧）；胶囊很宽时光盘跟着放大，最左边的弧也照得到 */
+.fp-beam-spin {
+  position: absolute; left: 33%; top: 50%;
+  width: max(280px, 150%); aspect-ratio: 1; height: auto;
+  transform: translate(-50%, -50%); will-change: transform;
+  background: conic-gradient(from 0deg,
+    transparent 0deg, transparent 216deg,
+    var(--fp-beam-c1) 252deg, var(--fp-beam-core) 278deg, var(--fp-beam-c2) 316deg,
+    transparent 358deg);
+}
+/* 内侧柔雾光晕：模糊后裁在胶囊圆角里 */
+.fp-beam-glow { position: absolute; inset: 1px; border-radius: 999px; overflow: hidden; opacity: 0.42; transition: opacity 0.28s ease; }
+.fp-bar.is-book .fp-beam-glow { opacity: 0.58; }
+.fp-beam-glow-blur { position: absolute; inset: 0; filter: blur(7px); }
+.fp-beam-glow-ring {
+  position: absolute; inset: -1px; border-radius: 999px; padding: 5px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+/* 外缘 1.8px 锐利弧光边 */
+.fp-beam-rim {
+  position: absolute; inset: 0; border-radius: 999px; padding: 1.8px; overflow: hidden;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+/* 点左 1/3 选书：外缘弧光和内侧柔晕同步沿左弧转一圈归位（不循环） */
+@keyframes fp-beam-once { 0% { transform: translate(-50%, -50%) rotate(0deg); } 100% { transform: translate(-50%, -50%) rotate(360deg); } }
+.fp-bar.is-anim .fp-beam-spin { animation: fp-beam-once 1.05s cubic-bezier(0.42, 0.04, 0.2, 1) var(--fp-ad, 0ms) forwards; }
+
 /* 名称区：[横排红绿灯] 名称 · 方案名；点击或往下拉开抽屉（只有这里和抽屉把手认手势） */
-.fp-pull-wrap { position: relative; flex: 1; min-width: 0; display: flex; transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+.fp-pull-wrap { position: relative; z-index: 2; flex: 1; min-width: 0; display: flex; transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
 /* 左 1/3 看不见的选书入口：没图标、没底色、没点按高亮 */
 .fp-book-hit {
   position: absolute; left: 0; top: 0; bottom: 0; width: 33.34%; z-index: 2;
@@ -2421,13 +2472,13 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 }
 .fp-pull-pill.is-dirty .fp-pull-sc { color: var(--fp-acc); font-weight: 600; border-bottom-color: var(--fp-acc); }
 
-.fp-bar-div { flex: none; width: 1px; height: 15px; margin: 0 2px; background: var(--fp-line-hi); transition: opacity 0.2s ease; }
+.fp-bar-div { position: relative; z-index: 2; flex: none; width: 1px; height: 15px; margin: 0 2px; background: var(--fp-line-hi); transition: opacity 0.2s ease; }
 /* 搜索条长出来时，名称区、竖线、双箭头淡出让位 */
 .fp-bar.srch-open .fp-pull-wrap, .fp-bar.srch-open .fp-bar-div, .fp-bar.srch-open .fp-fa { opacity: 0; transform: scale(0.94); pointer-events: none; }
 
 /* 折叠全部：无边框双箭头，不转圈，只错峰淡亮 + 往前顶一顶 */
 .fp-fa {
-  flex: none; width: 34px; height: 36px; padding: 0; border: 0; border-radius: 50%;
+  position: relative; z-index: 2; flex: none; width: 34px; height: 36px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: var(--fp-ink); display: grid; place-items: center;
   transition: color 0.2s ease, opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
