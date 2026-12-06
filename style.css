@@ -2454,9 +2454,15 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   transition: color 0.22s ease, opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .fp-pull-pill.is-open .fp-pull-name { color: var(--fp-acc); }
-.fp-tl { flex: none; display: inline-flex; flex-direction: row; align-items: center; gap: 3.5px; }
+/* 红绿灯放在书名首字正下方（不占横排宽度，切换挂载时书名不左右跳）：1~2 颗居中首字，3 颗从首字左缘排开 */
+.fp-pull-pill { position: relative; }
+.fp-tl {
+  position: absolute; left: 11px; bottom: 2px; min-width: 1em;
+  display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 3.5px;
+  pointer-events: none;
+}
 .fp-tl:empty { display: none; }
-.fp-tl-d { width: 5.5px; height: 5.5px; border-radius: 50%; display: block; }
+.fp-tl-d { flex: none; width: 4px; height: 4px; border-radius: 50%; display: block; }
 .fp-tl-d.is-g { background: var(--fp-tl-g); }
 .fp-tl-d.is-c { background: var(--fp-tl-c); }
 .fp-tl-d.is-t { background: var(--fp-tl-t); }
