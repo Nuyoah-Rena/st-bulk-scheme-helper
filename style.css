@@ -2384,6 +2384,15 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .fp-bar.drawer-open { border-color: color-mix(in srgb, var(--fp-acc) 36%, transparent); }
 
 /* 名称区：[横排红绿灯] 名称 · 方案名；点击或往下拉开抽屉（只有这里和抽屉把手认手势） */
+.fp-pull-wrap { position: relative; flex: 1; min-width: 0; display: flex; transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+/* 左 1/3 看不见的选书入口：没图标、没底色、没点按高亮 */
+.fp-book-hit {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 33.34%; z-index: 2;
+  padding: 0; margin: 0; border: 0; border-radius: 999px 0 0 999px;
+  background: transparent !important; color: transparent; outline: none;
+  -webkit-tap-highlight-color: transparent; -webkit-appearance: none; appearance: none;
+}
+.fp-book-hit:focus, .fp-book-hit:focus-visible { outline: none; }
 .fp-pull-pill {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
   height: 36px; padding: 0 8px 0 11px; border: 0; border-radius: 999px;
@@ -2414,7 +2423,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 
 .fp-bar-div { flex: none; width: 1px; height: 15px; margin: 0 2px; background: var(--fp-line-hi); transition: opacity 0.2s ease; }
 /* 搜索条长出来时，名称区、竖线、双箭头淡出让位 */
-.fp-bar.srch-open .fp-pull-pill, .fp-bar.srch-open .fp-bar-div, .fp-bar.srch-open .fp-fa { opacity: 0; transform: scale(0.94); pointer-events: none; }
+.fp-bar.srch-open .fp-pull-wrap, .fp-bar.srch-open .fp-bar-div, .fp-bar.srch-open .fp-fa { opacity: 0; transform: scale(0.94); pointer-events: none; }
 
 /* 折叠全部：无边框双箭头，不转圈，只错峰淡亮 + 往前顶一顶 */
 .fp-fa {
@@ -2534,9 +2543,23 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
    最矮到露出 3 项（fpDdMin 按实际行高写进 min-height），再放不下就整个抽屉内部滚动 */
 .fp-drawer-inner > * { flex: none; }
 .fp-drawer-inner.has-dd > .st-bs-fp-scl { flex: 0 1 auto; }
-.fp-drawer-inner.has-dd > .st-bs-fp-dd { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.fp-drawer-inner.has-dd > .st-bs-fp-dd > .st-bs-fp-ddb { flex: none; }
-.fp-drawer-inner.has-dd .st-bs-fp-ddp { flex: 0 1 auto; }
+
+/* 胶囊条下的书单弹层：叠在抽屉和列表上面；面板底色是半透明的，多叠几层底色，下面的字就透不上来 */
+.fp-bar > .st-bs-fp-ddp {
+  position: absolute; left: 4px; right: 4px; top: calc(100% + 6px); z-index: 40; margin: 0;
+  max-height: min(300px, var(--fp-pop-max, 300px));
+  /* 不支持相对颜色的浏览器：把半透明底色叠 8 层，几乎不透 */
+  --fp-pop-l: linear-gradient(var(--fp-bg), var(--fp-bg));
+  background:
+    linear-gradient(var(--fp-sheet), var(--fp-sheet)),
+    var(--fp-pop-l), var(--fp-pop-l), var(--fp-pop-l), var(--fp-pop-l),
+    var(--fp-pop-l), var(--fp-pop-l), var(--fp-pop-l), var(--fp-bg);
+}
+/* 支持相对颜色：直接用主题底色的不透明版 */
+@supports (color: rgb(from red r g b / 1)) {
+  .fp-bar > .st-bs-fp-ddp { background: rgb(from var(--fp-sheet) r g b / 1); }
+}
+.fp-bar > .st-bs-fp-ddp > .st-bs-fp-ddl { flex: 0 1 auto; min-height: 0; }
 .fp-stats {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
   margin: 0 0 8px; padding: 6px 10px; border-radius: 4px; background: var(--fp-soft);
