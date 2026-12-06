@@ -2195,7 +2195,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 
 /* ===== 标题栏 ===== */
 .st-bs-fp-hd {
-  position: relative; flex: none; display: flex; align-items: center; gap: 4px;
+  position: relative; z-index: 10; flex: none; display: flex; align-items: center; gap: 4px;
   padding: 10px 8px 7px 14px; border-bottom: 1px solid var(--fp-line-hi);
   cursor: grab; user-select: none; -webkit-user-select: none;
 }
@@ -2253,9 +2253,8 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 
 /* ===== 主体：胶囊条 → 控制抽屉 → 条目列表自己滚 ===== */
 .st-bs-fp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 10px 14px 0; }
-/* 列表页：筛选球会伸出胶囊条（压到标题栏上），这里不裁；整个面板外框仍然裁 */
+/* 列表页：筛选球会伸出胶囊条（压到标题栏上），这里不裁（标题栏 z-index 10 压住）；整个面板外框仍然裁 */
 .st-bs-fp-body:not(.pvmode) { overflow: visible; }
-.st-bs-fp-hd { z-index: 10; }
 .st-bs-fp-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; padding-bottom: 14px; }
 .st-bs-fp-empty { padding: 20px 8px; text-align: center; color: var(--fp-em); font-size: 12.5px; }
 
@@ -2369,7 +2368,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .fp-bar {
   position: relative; z-index: 35; flex: none;
   display: flex; align-items: center; gap: 2px;
-  height: 44px; padding: 4px 4px 4px 6px; margin-bottom: 8px;
+  height: 44px; padding: 4px 4px 4px 6px; margin-bottom: 8px; touch-action: none;
   border-radius: 999px; background: var(--fp-bar-bg);
   border: 1px solid color-mix(in srgb, var(--fp-ink) 10%, transparent);
   transition: background-color 0.24s ease, border-color 0.24s ease;
@@ -2432,7 +2431,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .fp-book-hit:focus, .fp-book-hit:focus-visible { outline: none; }
 .fp-bar.srch-open .fp-book-hit { pointer-events: none; }
 .fp-pull-pill {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
+  position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
   height: 36px; padding: 0 8px 0 11px; border: 0; border-radius: 999px;
   background: transparent; color: var(--fp-ink);
   font-size: 13px; font-weight: 600; text-align: left;
@@ -2441,7 +2440,6 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 }
 .fp-pull-pill.is-open .fp-pull-name { color: var(--fp-acc); }
 /* 红绿灯放在书名首字正下方（不占横排宽度，切换挂载时书名不左右跳）：1~2 颗居中首字，3 颗从首字左缘排开 */
-.fp-pull-pill { position: relative; }
 .fp-tl {
   position: absolute; left: 11px; bottom: 2px; min-width: 1em;
   display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 3.5px;
@@ -2486,7 +2484,6 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .fp-fa:hover .c1, .fp-fa.is-anim .c1 { animation: fp-chev-front 0.58s cubic-bezier(0.22, 1, 0.36, 1) var(--fp-ad, 0ms) both; }
 
 /* 右侧按钮槽：--act-p 0 收起 / 1 展开，左右滑跟手改它；收起时最右边一个淡淡的竖三点 */
-.fp-bar { touch-action: none; }
 .fp-bar-dots {
   flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.6px;
   width: calc((1 - var(--act-p, 0)) * 18px); margin-right: calc((1 - var(--act-p, 0)) * 4px); height: 36px; overflow: hidden;
@@ -2510,6 +2507,9 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .fp-bar.is-snap .fp-bar-dots { transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1), margin 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
 .fp-bar.is-snap .fp-bar-acts-in { transition: opacity 0.28s ease, transform 0.38s cubic-bezier(0.22, 1.04, 0.36, 1); }
 .fp-bar.is-snap .fp-srch-layer { transition: right 0.68s cubic-bezier(0.22, 1.04, 0.36, 1), opacity 0.28s ease, transform 0.38s cubic-bezier(0.22, 1.04, 0.36, 1); }
+
+/* 搜索层外面的裁剪壳：和胶囊同形，慢慢滑出按钮时放大镜跟着按钮槽走，但不会飘出胶囊右侧圆角 */
+.fp-srch-clip { position: absolute; inset: 0; border-radius: 999px; overflow: hidden; pointer-events: none; z-index: 36; }
 
 /* 搜索条：平时是无边框放大镜，点开从放大镜位置向左慢慢长满（盖住名称区） */
 .fp-srch-spacer { flex: none; width: 36px; height: 36px; pointer-events: none; }
