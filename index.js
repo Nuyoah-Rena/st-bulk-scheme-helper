@@ -2456,6 +2456,43 @@
   function saveRecords() {
     const fn = getCtx().saveSettingsDebounced || window.saveSettingsDebounced;
     if (typeof fn === 'function') fn();
+    markRecordedSoon();
+  }
+
+  /* ---------- 存过底的条目：名字用主题色（原生预设列表 + 开关方案面板） ---------- */
+  // 当前预设里有存底记录的条目 id：融合/插入时记下的 → 在本预设里存底的那条 → 名字（去🌈）和内容都一样的
+  function recordedIdsInCurrent() {
+    const out = new Set(), pm = getPM(), prompts = pm?.serviceSettings?.prompts || [];
+    if (!prompts.length) return out;
+    const pname = getPresetName(), merged = getHelperExt()?.merged || {};
+    const ids = new Set(prompts.map((p) => p.identifier));
+    const byNameContent = new Map();
+    prompts.forEach((p) => { const k = `${stripRainbow(p.name)}\u0000${p.content || ''}`; if (!byNameContent.has(k)) byNameContent.set(k, p.identifier); });
+    Object.values(getRecords('preset')).forEach((r) => {
+      if (!r?.name) return;
+      let id = merged[r.name] && ids.has(merged[r.name]) ? merged[r.name] : null;
+      if (!id && r.srcId && r.sourcePreset === pname && ids.has(r.srcId)) id = r.srcId;
+      if (!id) id = byNameContent.get(`${r.name}\u0000${r.prompt?.content || ''}`) || null;
+      if (id) out.add(id);
+    });
+    return out;
+  }
+  function markRecordedRows() {
+    const rows = document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]');
+    if (!rows.length) return;
+    const rec = recordedIdsInCurrent();
+    rows.forEach((li) => li.classList.toggle('st-bs-has-rec', rec.has(li.getAttribute('data-pm-identifier'))));
+  }
+  let markRecTimer = null;
+  let markRecSig = '';
+  function markRecordedSoon() {
+    clearTimeout(markRecTimer);
+    markRecTimer = setTimeout(() => {
+      markRecordedRows();
+      // 有存底的条目变了才刷新面板（saveRecords 也用来存面板位置等，别每次都重画）
+      const sig = Array.from(recordedIdsInCurrent()).sort().join('|');
+      if (sig !== markRecSig) { markRecSig = sig; fpRefreshSoon(); }
+    }, 120);
   }
 
   function getOrderedRecordNames(kind = recKind) {
@@ -4769,6 +4806,7 @@
         mountBars(); refreshSchemeButton('preset');
         if (state.preset.bulk) injectCheckboxes('preset');
         injectInsertButtons();
+        markRecordedRows();
         updateDockUI();
         scheduleAutoRecord();
       }, 70);
@@ -4912,6 +4950,7 @@
   function fpPresetEntries() {
     const pm = getPM(), order = getPresetOrder();
     if (!pm || !Array.isArray(order)) return [];
+    const recIds = recordedIdsInCurrent();
     const prompts = pm.serviceSettings?.prompts || [];
     const byId = new Map(prompts.map((p) => [p.identifier, p]));
     const groups = openaiMod?.oai_settings?.extensions?.baibaiToolkit?.presetPromptGroups;
@@ -4926,6 +4965,7 @@
         on: o.enabled !== false,
         locked: typeof pm.isPromptToggleAllowed === 'function' ? !pm.isPromptToggleAllowed(p) : false,
         marker: Boolean(p.marker),
+        rec: recIds.has(o.identifier),
         gid,
         group: gid ? ((groups.groups || []).find((g) => g.id === gid)?.name || '') : '',
       };
@@ -5471,7 +5511,7 @@
   }
 
   const fpEntryRow = (e) => `
-    <div class="st-bs-fp-ent${e.on ? '' : ' off'}">
+    <div class="st-bs-fp-ent${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}"${e.rec ? ' title="这条有存底记录"' : ''}>
       <button type="button" class="st-bs-fp-eb" data-pv="${escapeHtml(e.id)}">${e.type ? `<span class="st-bs-fp-dot t-${e.type}" aria-hidden="true"></span>` : ''}
         <span class="st-bs-fp-et"><span class="st-bs-fp-en">${markHtml(e.name, fp.q[fp.tab].trim())}</span><span class="st-bs-fp-es">${previewHtml(e.content, fp.q[fp.tab].trim())}</span></span></button>
       <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled title="酒馆不允许关这个条目"' : ''}><i></i></button>
