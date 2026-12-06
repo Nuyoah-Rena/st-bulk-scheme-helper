@@ -7,7 +7,6 @@
     activeDockMode: null,
     presetSwitching: false,
     dockFolded: false,
-    internalPresetSave: false,
     inserting: false,
   };
 
@@ -272,7 +271,6 @@
     if (!list) return [];
     const sel = mode === 'preset' ? 'li[data-pm-identifier]' : '.world_entry[uid]';
     const items = Array.from(list.querySelectorAll(sel)).filter((el) => el.style.display !== 'none' && getComputedStyle(el).display !== 'none');
-    state[mode].total = items.length;
     return items;
   }
 
@@ -5378,11 +5376,12 @@
     });
     fpPullBind(win);
     const body = win.querySelector('.st-bs-fp-body');
+    // 中文输入法组词期间（拼音还没上屏）不过滤、不重画，免得输入框被换掉打断组词；上屏后再按最终的字过滤
+    body.addEventListener('compositionstart', (e) => { if (fpIsSearch(e.target)) fp.ime = true; });
+    body.addEventListener('compositionend', (e) => { if (!fpIsSearch(e.target)) return; fp.ime = false; fpSearchInput(e.target); });
     body.addEventListener('input', (e) => {
       const t = e.target;
-      if (t.dataset.fpq != null) { fp.q[fp.tab] = t.value; fp.qfold.clear(); fp.keepScroll = false; fpRender(); }
-      else if (t.dataset.fpddq != null) { fp.ddq = t.value; fpRender(); }
-      else if (t.dataset.fpscq != null) { fp.scq = t.value; fpRender(); }
+      if (fpIsSearch(t)) { if (!e.isComposing && !fp.ime) fpSearchInput(t); }
       else if (t.dataset.fpfq != null) { fp.fq = t.value; fp.fi = 0; fpFind(true); }
       else if (t.dataset.fpedit != null && fp.draft) { fp.draft.content = fpReadBox(t); fpDirtyBar(); }
       else if (t.dataset.fpname != null && fp.draft) { fp.draft.name = t.value; fpDirtyBar(); }
@@ -5696,24 +5695,22 @@
   // 面板很矮时抽屉里放不下：刚展开的下拉列表滚进抽屉的可见范围
   function fpDdReveal() {
     const inner = document.querySelector('#st-bs-fp .fp-drawer-inner');
-    const dd = inner?.querySelector('.st-bs-fp-scl, .st-bs-fp-ddp');
+    const dd = inner?.querySelector('.st-bs-fp-scl');
     if (!dd) return;
     const ir = inner.getBoundingClientRect(), r = dd.getBoundingClientRect();
     if (r.bottom > ir.bottom) inner.scrollTop += Math.min(r.bottom - ir.bottom, r.top - ir.top - 4);
   }
 
-  // 下拉列表至少露出 3 项（选书：3 本书，不算「--- 选择以编辑 ---」和小标题）；不足 3 项就按全部的高度
+  // 抽屉里的方案下拉至少露出 3 项；不足 3 项就按全部的高度（选书 / 选预设已挪到胶囊下的弹层，不在抽屉里）
   function fpDdMin() {
     const inner = document.querySelector('#st-bs-fp .fp-drawer-inner');
     if (!inner) return;
-    inner.querySelectorAll('.st-bs-fp-ddp, .st-bs-fp-scl').forEach((box) => {
-      const isBook = box.classList.contains('st-bs-fp-ddp');
-      const sc = isBook ? box.querySelector('.st-bs-fp-ddl') : box;
-      const items = Array.from(box.querySelectorAll(isBook ? '[data-book]' : 'button[role="option"]')).filter((x) => !isBook || x.dataset.book);
+    inner.querySelectorAll('.st-bs-fp-scl').forEach((box) => {
+      const items = Array.from(box.querySelectorAll('button[role="option"]'));
       const last = items[Math.min(2, items.length - 1)] || box.lastElementChild;
-      if (!last || !sc) return;
+      if (!last) return;
       const pad = parseFloat(getComputedStyle(box).paddingBottom) || 0;
-      const need = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + sc.scrollTop + pad + 2;
+      const need = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop + pad + 2;
       const max = parseFloat(getComputedStyle(box).maxHeight) || need;
       box.style.minHeight = `${Math.ceil(Math.min(need, max))}px`;
     });
@@ -5924,7 +5921,7 @@
     const tl = o.lights ? `<span class="fp-tl" aria-hidden="true">${o.lights.map((k) => `<i class="fp-tl-d is-${k}"></i>`).join('')}</span>` : '';
     const cls = `${fp.drawer ? ' is-open' : ''}${o.lights && !o.lights.length ? ' is-unbound' : ''}${o.dirty ? ' is-dirty' : ''}${o.nobook ? ' is-nobook' : ''}`;
     const tip = o.lights ? `挂到：${o.lights.length ? o.lights.map((k) => ({ g: '全局', c: '角色', t: '当前聊天' }[k])).join('、') : '没有挂'}。` : '';
-    // 世界书页：名称区左 1/3 是看不见的选书入口（没图标、没底色）；右 2/3 照旧开合抽屉。没选书时整条都是选书入口
+    // 名称区：右 2/3 开合抽屉；左 34% 由下面的 .fp-book-hit 盖住，是看不见的选书 / 选预设入口。没选书（或读不到预设条目）时整条都是选择入口
     const inner = `${tl}<span class="fp-pull-name">${escapeHtml(o.name)}</span>${o.sc != null ? `<span class="fp-pull-sep" aria-hidden="true">·</span><span class="fp-pull-sc">${escapeHtml(o.sc)}</span>` : ''}`;
     const pill = o.nobook
       ? `<div class="fp-pull-wrap"><button type="button" class="fp-pull-pill${cls}" data-fp="dd" aria-haspopup="listbox" aria-expanded="${fp.dd}" aria-label="${fp.tab === 'preset' ? '选择预设' : '选择世界书'}">${inner}</button></div>`
@@ -5945,12 +5942,12 @@
           <button type="button" class="fp-goo-btn" data-k="main" data-fp="goo" aria-expanded="${gOpen}" aria-label="${gOpen ? '收起筛选' : '展开筛选'}" title="筛选：${{ none: '全部', all: '全部', on: '开', off: '关' }[val]}">${fpGooMain(gOpen, val)}</button>
         </div>
       </div></div></div>
-      <div class="fp-srch-layer"><div class="fp-srch-pill${open ? ' is-open' : ''}${hasQ ? ' has-val' : ''}">
+      <div class="fp-srch-clip"><div class="fp-srch-layer"><div class="fp-srch-pill${open ? ' is-open' : ''}${hasQ ? ' has-val' : ''}">
         <button type="button" class="fp-srch-trig" data-fp="srch" aria-expanded="${open}" aria-label="搜索条目" title="搜索">${FP_ICON.mag}</button>
         <input type="search" data-fpq placeholder="搜索条目" value="${escapeHtml(q)}" aria-label="搜索条目" autocomplete="off" enterkeyhint="search">
         <button type="button" class="fp-srch-act fp-srch-clr" data-fp="clr" title="清空" aria-label="清空">${FP_ICON.x}</button>
         ${fpEyeBtn('fp-srch-act fp-srch-eye')}
-      </div></div>`;
+      </div></div></div>`;
     // 世界书页左 1/3 选书区的琉璃弧光边（下短上长）：平时静止，点选书时沿左弧转一圈；书单开着微亮
     const beam = o.bookHit || o.nobook ? `<div class="fp-beam-clip" aria-hidden="true"><div class="fp-beam-glow"><div class="fp-beam-glow-blur"><div class="fp-beam-glow-ring"><div class="fp-beam-spin"></div></div></div></div><div class="fp-beam-rim"><div class="fp-beam-spin"></div></div></div>` : '';
     const isBook = beam && fp.dd;
@@ -6256,6 +6253,51 @@
     if (fin) fin.value = fp.fq;
     if (fin && fp.fq.trim()) fpFind(true);
     fpDirtyBar();
+  }
+
+  const fpIsSearch = (t) => Boolean(t?.dataset && (t.dataset.fpq != null || t.dataset.fpddq != null || t.dataset.fpscq != null));
+  function fpSearchInput(t) {
+    if (t.dataset.fpq != null) {
+      if (fp.q[fp.tab] === t.value) return;
+      fp.q[fp.tab] = t.value; fp.qfold.clear(); fp.keepScroll = false; fpRenderPart('list');
+    } else if (t.dataset.fpddq != null) { if (fp.ddq !== t.value) { fp.ddq = t.value; fpRenderPart('dd'); } }
+    else if (t.dataset.fpscq != null) { if (fp.scq !== t.value) { fp.scq = t.value; fpRenderPart('sc'); } }
+  }
+  // 搜索框打字时只换掉结果那一块：搜索框本身和胶囊条不重建（输入法不被打断、放大镜动画不被打断）；对不上就整页重画
+  async function fpRenderPart(kind) {
+    const win = document.getElementById('st-bs-fp');
+    if (!win || !win.classList.contains('open')) return;
+    if (fp.view === 'preview' || fp.drawerDrag?.moved || fp.g?.axis === 'x') return fpRender();
+    const seq = ++fp.renderSeq;
+    const html = fp.tab === 'preset' ? fpPresetHtml() : await fpWorldHtml();
+    if (seq !== fp.renderSeq) return;
+    const body = win.querySelector('.st-bs-fp-body'), tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const pick = (sel) => [body.querySelector(sel), tpl.content.querySelector(sel)];
+    let ok = false;
+    if (kind === 'list') {
+      const [a, b] = pick('.st-bs-fp-list');
+      if (a && b) {
+        a.replaceWith(b); b.scrollTop = 0; ok = true;
+        const [fa, fb] = pick('.fp-bar .fp-fa');
+        if (fa && fb) fa.replaceWith(fb);
+        const sp = body.querySelector('.fp-srch-pill');
+        sp?.classList.toggle('has-val', Boolean(fp.q[fp.tab].trim()));
+      }
+    } else if (kind === 'dd') {
+      const [a, b] = pick('.fp-bar > .st-bs-fp-ddp > .st-bs-fp-ddl');
+      if (a && b) { a.replaceWith(b); fpPopMax(); ok = true; }
+    } else if (kind === 'sc') {
+      const [a, b] = pick('.st-bs-fp-scl');
+      const as = a?.querySelector(':scope > .st-bs-fp-srch'), bs = b?.querySelector(':scope > .st-bs-fp-srch');
+      if (as && bs) {
+        while (as.nextSibling) as.nextSibling.remove();
+        while (bs.nextSibling) a.appendChild(bs.nextSibling);
+        fpDdMin(); ok = true;
+      }
+    }
+    if (!ok) return fpRender();
+    fpHl.box = null;
   }
 
   async function fpRender() {
