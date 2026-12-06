@@ -2672,3 +2672,7 @@ html > #toast-container .toast-warning { background-color: #e29325; }
 /* 酒馆原生的条目编辑框：存过底的条目，名字框里的字也用主题色 */
 #completion_prompt_manager_popup_entry_form_name.st-bs-has-rec { color: var(--SmartThemeQuoteColor) !important; }
 #completion_prompt_manager_popup_entry_form_name.st-bs-has-rec.st-bs-rec-off { color: color-mix(in srgb, var(--SmartThemeQuoteColor) 55%, transparent) !important; }
+
+/* 原生世界书编辑页：存过底的条目，标题用主题色，关着的浅一档 */
+#world_popup_entries_list .world_entry.st-bs-has-rec textarea[name="comment"] { color: var(--SmartThemeQuoteColor) !important; }
+#world_popup_entries_list .world_entry.st-bs-has-rec.disabledWIEntry textarea[name="comment"] { color: color-mix(in srgb, var(--SmartThemeQuoteColor) 55%, transparent) !important; }

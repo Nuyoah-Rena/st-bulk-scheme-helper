@@ -2513,9 +2513,37 @@
     f.classList.toggle('st-bs-has-rec', rec);
     f.classList.toggle('st-bs-rec-off', rec && !on);
   }
+  // 世界书里有存底记录的条目 uid：在这本书里存底的那条 → 名字（去🌈）和内容都一样的
+  function recordedWorldUids(book, entries) {
+    const out = new Set();
+    if (!book || !entries) return out;
+    const byNameContent = new Map();
+    Object.entries(entries).forEach(([u, e]) => {
+      const k = `${stripRainbow(worldEntryName(e))}\u0000${e?.content || ''}`;
+      if (!byNameContent.has(k)) byNameContent.set(k, String(u));
+    });
+    Object.values(getRecords('world')).forEach((r) => {
+      if (!r?.entry) return;
+      let u = r.sourceBook === book && r.srcUid != null && hasOwn(entries, String(r.srcUid)) ? String(r.srcUid) : null;
+      if (!u) u = byNameContent.get(`${stripRainbow(recTitle(r))}\u0000${r.entry.content || ''}`) || null;
+      if (u) out.add(u);
+    });
+    return out;
+  }
+  // 原生世界书编辑页：存过底的条目，标题框用主题色（关着的浅一档，靠酒馆自己的 disabledWIEntry）
+  async function markRecordedWorldRows() {
+    const rows = document.querySelectorAll('#world_popup_entries_list .world_entry[uid]');
+    if (!rows.length) return;
+    const book = getWorldName(), { load: loadWI } = wiApi();
+    const data = book && loadWI ? await loadWI(book).catch(() => null) : null;
+    const rec = recordedWorldUids(book, data?.entries);
+    document.querySelectorAll('#world_popup_entries_list .world_entry[uid]')
+      .forEach((el) => el.classList.toggle('st-bs-has-rec', rec.has(String(el.getAttribute('uid')))));
+  }
   function markRecordedRows() {
     hookPromptEditForm();
     markEditFormName();
+    markRecordedWorldRows();
     const rows = document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]');
     if (!rows.length) return;
     const rec = recordedIdsInCurrent();
@@ -2528,7 +2556,8 @@
     markRecTimer = setTimeout(() => {
       markRecordedRows();
       // 有存底的条目变了才刷新面板（saveRecords 也用来存面板位置等，别每次都重画）
-      const sig = Array.from(recordedIdsInCurrent()).sort().join('|');
+      const wr = Object.values(getRecords('world')).map((r) => `${r?.name}\u0000${r?.sourceBook}\u0000${r?.srcUid}`).sort().join('|');
+      const sig = `${Array.from(recordedIdsInCurrent()).sort().join('|')}\u0001${wr}`;
       if (sig !== markRecSig) { markRecSig = sig; fpRefreshSoon(); }
     }, 120);
   }
@@ -4851,7 +4880,9 @@
     }).observe(pRoot, { childList: true, subtree: true });
 
     const wList = document.querySelector('#world_popup_entries_list');
+    let wrt = null;
     if (wList) new MutationObserver(() => {
+      clearTimeout(wrt); wrt = setTimeout(markRecordedWorldRows, 120);
       if (!state.world.bulk) return;
       clearTimeout(wt); wt = setTimeout(() => { injectCheckboxes('world'); updateDockUI(); }, 70);
     }).observe(wList, { childList: true });
@@ -5022,6 +5053,7 @@
   async function fpLoadWorld(book) {
     const { load: loadWI } = wiApi();
     const data = book && loadWI ? await loadWI(book) : null;
+    const recUids = recordedWorldUids(book, data?.entries);
     const entries = Object.entries(data?.entries || {}).map(([uid, e]) => ({
       id: String(uid),
       name: String(e.comment || '').trim() || (Array.isArray(e.key) ? e.key.join(', ') : '') || `#${uid}`,
@@ -5030,6 +5062,7 @@
       keys: [(Array.isArray(e.key) ? e.key : []).join(', '), (Array.isArray(e.keysecondary) ? e.keysecondary : []).join(', ')],
       on: !e.disable,
       type: fpWorldType(e),
+      rec: recUids.has(String(uid)),
       order: Number(e.displayIndex ?? e.order ?? uid),
     })).sort((a, b) => a.order - b.order);
     fp.world = { book, entries };
