@@ -5458,10 +5458,16 @@
     return dr ? { win, dr, inner: dr.firstElementChild, wrap: win.querySelector('.fp-list-wrap'), bar: win.querySelector('.fp-bar'), body: dr.parentElement } : null;
   };
   // 抽屉完全展开的高度：内容多高就多高，但给下面的条目列表至少留一截
+  // 实测抽屉静止时（height:auto）的高度：动画就停在这里，播完换成 auto 不会再跳
   function fpDrawerFull(p) {
-    const bh = p.body.clientHeight, bar = p.bar ? p.bar.offsetHeight + 8 : 0;
-    const room = bh - bar - Math.max(72, bh * 0.22) - 10;
-    return Math.max(60, Math.min(p.inner.scrollHeight + 6, room));
+    const prev = p.dr.style.height;
+    p.dr.classList.remove('is-anim');
+    p.wrap?.classList.remove('is-anim');
+    p.dr.style.height = 'auto';
+    const h = p.dr.offsetHeight;
+    p.dr.style.height = prev;
+    void p.dr.offsetHeight;
+    return Math.max(1, h);
   }
   function fpDrawerProgress(p, prog, h) {
     const c = Math.max(0, Math.min(1, prog));
@@ -5570,6 +5576,23 @@
     if (!dd) return;
     const ir = inner.getBoundingClientRect(), r = dd.getBoundingClientRect();
     if (r.bottom > ir.bottom) inner.scrollTop += Math.min(r.bottom - ir.bottom, r.top - ir.top - 4);
+  }
+
+  // 下拉列表至少露出 3 项（选书：3 本书，不算「--- 选择以编辑 ---」和小标题）；不足 3 项就按全部的高度
+  function fpDdMin() {
+    const inner = document.querySelector('#st-bs-fp .fp-drawer-inner');
+    if (!inner) return;
+    inner.querySelectorAll('.st-bs-fp-ddp, .st-bs-fp-scl').forEach((box) => {
+      const isBook = box.classList.contains('st-bs-fp-ddp');
+      const sc = isBook ? box.querySelector('.st-bs-fp-ddl') : box;
+      const items = Array.from(box.querySelectorAll(isBook ? '[data-book]' : 'button[role="option"]')).filter((x) => !isBook || x.dataset.book);
+      const last = items[Math.min(2, items.length - 1)] || box.lastElementChild;
+      if (!last || !sc) return;
+      const pad = parseFloat(getComputedStyle(box).paddingBottom) || 0;
+      const need = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + sc.scrollTop + pad + 2;
+      const max = parseFloat(getComputedStyle(box).maxHeight) || need;
+      box.style.minHeight = `${Math.ceil(Math.min(need, max))}px`;
+    });
   }
 
   async function fpBodyClick(b) {
@@ -5813,11 +5836,13 @@
   // 抽屉开着重画时直接是展开的样子，不再播动画
   function fpSplit(o) {
     const on = fp.drawer;
+    // 有下拉开着：只有这时下拉列表才可以被压矮让位，平时（包括展开动画中）每一行都保持原高度
+    const dd = fp.scdd || (fp.tab === 'preset' ? fp.pdd : fp.dd);
     const stats = o.stats ? `<div class="fp-stats">${o.stats}</div>` : '';
     return `${fpBarHtml(o)}
-      <div class="fp-drawer${on ? ' is-open' : ''}" style="height:${on ? 'auto' : '0px'}"><div class="fp-drawer-inner" style="--p:${on ? 1 : 0}">${stats}${o.top || ''}
+      <div class="fp-drawer${on ? ' is-open' : ''}" style="height:${on ? 'auto' : '0px'}"><div class="fp-drawer-inner${dd ? ' has-dd' : ''}" style="--p:${on ? 1 : 0}">${stats}${o.top || ''}
         <button type="button" class="fp-drawer-handle" data-fp="drawer" title="向上推或点击收回" aria-label="收回控制面板"></button></div></div>
-      <div class="fp-list-wrap${on ? ' is-dimmed' : ''}" style="--dim:${on ? 1 : 0}"><div class="st-bs-fp-list">${o.list}</div><div class="fp-list-veil" title="点击收回上方控制区"></div></div>`;
+      <div class="fp-list-wrap${on ? ' is-dimmed' : ''}${dd ? ' has-dd' : ''}" style="--dim:${on ? 1 : 0}"><div class="st-bs-fp-list">${o.list}</div><div class="fp-list-veil" title="点击收回上方控制区"></div></div>`;
   }
   const fpStat = (label, val) => `<span>${label} <strong>${val}</strong></span>`;
   const FP_STAT_SEP = '<span class="fp-stats-sep" aria-hidden="true">|</span>';
@@ -6148,6 +6173,7 @@
     body.innerHTML = html;
     const list = fpListEl();
     if (list) list.scrollTop = keep;
+    fpDdMin();
     const inner = body.querySelector('.fp-drawer-inner');
     if (inner) inner.scrollTop = keepIn;
     refocus();
