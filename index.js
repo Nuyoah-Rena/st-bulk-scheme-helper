@@ -2459,8 +2459,8 @@
     markRecordedSoon();
   }
 
-  /* ---------- 存过底的条目：名字用主题色（原生预设列表 + 开关方案面板） ---------- */
-  // 当前预设里有存底记录的条目 id：融合/插入时记下的 → 在本预设里存底的那条 → 名字（去🌈）和内容都一样的
+  /* ---------- 记录表里存着的条目：名字用主题色（原生预设列表 + 开关方案面板） ---------- */
+  // 当前预设里在记录表里存着的条目 id：融合/插入时记下的 → 在本预设里存底的那条 → 名字（去🌈）和内容都一样的
   function recordedIdsInCurrent() {
     const out = new Set(), pm = getPM(), prompts = pm?.serviceSettings?.prompts || [];
     if (!prompts.length) return out;
@@ -2477,7 +2477,7 @@
     });
     return out;
   }
-  // 酒馆原生的条目编辑框：打开哪条就看哪条有没有存底，名字框跟着变色（关着的浅一档）
+  // 酒馆原生的条目编辑框：打开哪条就看记录表里有没有它，名字框跟着变色（关着的浅一档）
   // 包一层 promptManager 的 loadPromptIntoEditForm / clearEditForm，不管是谁打开的编辑框（原生按钮、BaiBai 菜单）都能对上
   function hookPromptEditForm() {
     const pm = getPM();
@@ -2513,7 +2513,7 @@
     f.classList.toggle('st-bs-has-rec', rec);
     f.classList.toggle('st-bs-rec-off', rec && !on);
   }
-  // 世界书里有存底记录的条目 uid：在这本书里存底的那条 → 名字（去🌈）和内容都一样的
+  // 世界书里在记录表里存着的条目 uid：在这本书里存底的那条 → 名字（去🌈）和内容都一样的
   function recordedWorldUids(book, entries) {
     const out = new Set();
     if (!book || !entries) return out;
@@ -2530,7 +2530,7 @@
     });
     return out;
   }
-  // 原生世界书编辑页：存过底的条目，标题框用主题色（关着的浅一档，靠酒馆自己的 disabledWIEntry）
+  // 原生世界书编辑页：记录表里存着的条目，标题框用主题色（关着的浅一档，靠酒馆自己的 disabledWIEntry）
   async function markRecordedWorldRows() {
     const rows = document.querySelectorAll('#world_popup_entries_list .world_entry[uid]');
     if (!rows.length) return;
@@ -2555,7 +2555,7 @@
     clearTimeout(markRecTimer);
     markRecTimer = setTimeout(() => {
       markRecordedRows();
-      // 有存底的条目变了才刷新面板（saveRecords 也用来存面板位置等，别每次都重画）
+      // 记录表里存着的条目变了才刷新面板（saveRecords 也用来存面板位置等，别每次都重画）
       const wr = Object.values(getRecords('world')).map((r) => `${r?.name}\u0000${r?.sourceBook}\u0000${r?.srcUid}`).sort().join('|');
       const sig = `${Array.from(recordedIdsInCurrent()).sort().join('|')}\u0001${wr}`;
       if (sig !== markRecSig) { markRecSig = sig; fpRefreshSoon(); }
@@ -5567,8 +5567,7 @@
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.fpk[fp.tab] = true; fp.keepScroll = false; fp.gooClosing = true; return fpRender(); }
     if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
-      fp.book = b.dataset.book; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
-      fpUi().fpBook = fp.book; saveRecords();
+      fp.book = b.dataset.book || null; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
       await fpLoadWorld(fp.book);
       return fpRender();
     }
@@ -5582,7 +5581,7 @@
   }
 
   const fpEntryRow = (e) => `
-    <div class="st-bs-fp-ent${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}"${e.rec ? ' title="这条有存底记录"' : ''}>
+    <div class="st-bs-fp-ent${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}"${e.rec ? ' title="记录表里存着这条"' : ''}>
       <button type="button" class="st-bs-fp-eb" data-pv="${escapeHtml(e.id)}">${e.type ? `<span class="st-bs-fp-dot t-${e.type}" aria-hidden="true"></span>` : ''}
         <span class="st-bs-fp-et"><span class="st-bs-fp-en">${markHtml(e.name, fp.q[fp.tab].trim())}</span><span class="st-bs-fp-es">${previewHtml(e.content, fp.q[fp.tab].trim())}</span></span></button>
       <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled title="酒馆不允许关这个条目"' : ''}><i></i></button>
@@ -5740,22 +5739,26 @@
     const m = all.filter((n) => !q || n.toLowerCase().includes(q));
     const used = m.filter((n) => Object.keys(fpBookUses(n)).length), rest = m.filter((n) => !used.includes(n));
     const item = (n) => `<button type="button" data-book="${escapeHtml(n)}" class="${n === fp.book ? 'cur' : ''}"><span class="st-bs-fp-ddn">${escapeHtml(n)}</span>${fpTags(n)}</button>`;
+    const none = q ? '' : `<button type="button" data-book="" class="${fp.book ? '' : 'cur'}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span></button>`;
     return `<div class="st-bs-fp-ddp">${fpSearch('data-fpddq', fp.ddq, `搜索世界书（共 ${all.length} 本）`, '搜索世界书')}
-      <div class="st-bs-fp-ddl">${used.length ? `<h4>这个聊天在用</h4>${used.map(item).join('')}` : ''}${rest.length ? `<h4>其他</h4>${rest.map(item).join('')}` : ''}${m.length ? '' : '<div class="st-bs-fp-empty">没有这本世界书</div>'}</div></div>`;
+      <div class="st-bs-fp-ddl">${none}${used.length ? `<h4>这个聊天在用</h4>${used.map(item).join('')}` : ''}${rest.length ? `<h4>其他</h4>${rest.map(item).join('')}` : ''}${m.length ? '' : '<div class="st-bs-fp-empty">没有这本世界书</div>'}</div></div>`;
   }
 
+  // 刷新网页后先停在「--- 选择以编辑 ---」，不默认打开哪本书；同一次网页里选过的书，关掉面板再开还在
+  const FP_NO_BOOK = '--- 选择以编辑 ---';
   function fpPickDefaultBook() {
-    const names = fpWorldNames();
-    if (fp.book && names.includes(fp.book)) return fp.book;
-    const saved = fpUi().fpBook;
-    if (saved && names.includes(saved)) return saved;
-    return names.find((n) => Object.keys(fpBookUses(n)).length) || names[0] || null;
+    return fp.book && fpWorldNames().includes(fp.book) ? fp.book : null;
   }
 
   async function fpWorldHtml() {
     const names = fpWorldNames();
     if (!names.length) return fpSplit('', '<div class="st-bs-fp-empty">还没有任何世界书。</div>');
     fp.book = fpPickDefaultBook();
+    if (!fp.book) {
+      fp.world = null;
+      const pick = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
+      return fpSplit(pick, '<div class="st-bs-fp-empty">在上面选一本世界书开始编辑</div>');
+    }
     if (!fp.world || fp.world.book !== fp.book) await fpLoadWorld(fp.book);
     const u = fpBookUses(fp.book), ch = fpCharFile(), ctx = getCtx();
     let top = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${escapeHtml(fp.book)}</span><span class="st-bs-fp-tags">${fpTags(fp.book)}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;

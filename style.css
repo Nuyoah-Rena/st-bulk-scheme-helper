@@ -2493,7 +2493,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-es { display: block; font-size: 12px; color: var(--fp-em); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-bs-fp-ent.off .st-bs-fp-en { color: var(--fp-em); font-weight: 400; text-decoration: line-through; }
 
-/* 存过底的条目：名字用主题色；关着的浅一档，删除线同色 */
+/* 记录表里存着的条目：名字用主题色；关着的浅一档，删除线同色 */
 .st-bs-fp-ent.rec .st-bs-fp-en { color: var(--fp-acc); }
 .st-bs-fp-ent.rec.off .st-bs-fp-en { color: color-mix(in srgb, var(--fp-acc) 55%, transparent); }
 
@@ -2659,7 +2659,7 @@ html > #toast-container .toast-warning { background-color: #e29325; }
   .st-bs-fp *, .st-bs-fp *::before, .st-bs-fp *::after, .st-bs-fp-pill { transition: none !important; animation: none !important; }
 }
 
-/* 酒馆原生预设列表：存过底的条目，名字用主题色；关着的浅一档，删除线同色 */
+/* 酒馆原生预设列表：记录表里存着的条目，名字用主题色；关着的浅一档，删除线同色 */
 #completion_prompt_manager #completion_prompt_manager_list li.st-bs-has-rec .completion_prompt_manager_prompt_name > a.prompt-manager-inspect-action,
 #completion_prompt_manager #completion_prompt_manager_list li.st-bs-has-rec .completion_prompt_manager_prompt_name > span[title]:not(.fa-solid) {
   color: var(--SmartThemeQuoteColor) !important;
@@ -2669,10 +2669,10 @@ html > #toast-container .toast-warning { background-color: #e29325; }
 #completion_prompt_manager #completion_prompt_manager_list li.st-bs-has-rec.completion_prompt_manager_prompt_disabled .completion_prompt_manager_prompt_name > span[title]:not(.fa-solid) {
   color: color-mix(in srgb, var(--SmartThemeQuoteColor) 55%, transparent) !important;
 }
-/* 酒馆原生的条目编辑框：存过底的条目，名字框里的字也用主题色 */
+/* 酒馆原生的条目编辑框：记录表里存着的条目，名字框里的字也用主题色 */
 #completion_prompt_manager_popup_entry_form_name.st-bs-has-rec { color: var(--SmartThemeQuoteColor) !important; }
 #completion_prompt_manager_popup_entry_form_name.st-bs-has-rec.st-bs-rec-off { color: color-mix(in srgb, var(--SmartThemeQuoteColor) 55%, transparent) !important; }
 
-/* 原生世界书编辑页：存过底的条目，标题用主题色，关着的浅一档 */
+/* 原生世界书编辑页：记录表里存着的条目，标题用主题色，关着的浅一档 */
 #world_popup_entries_list .world_entry.st-bs-has-rec textarea[name="comment"] { color: var(--SmartThemeQuoteColor) !important; }
 #world_popup_entries_list .world_entry.st-bs-has-rec.disabledWIEntry textarea[name="comment"] { color: color-mix(in srgb, var(--SmartThemeQuoteColor) 55%, transparent) !important; }
