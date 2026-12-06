@@ -2319,6 +2319,9 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   background: transparent; font-size: 15.5px; font-weight: 600; text-align: left;
 }
 .st-bs-fp-ddb .st-bs-fp-ddn { flex: 1; }
+/* 「--- 选择以编辑 ---」居中：按钮里左边补上箭头 + 间距的宽度，看起来在整行正中 */
+.st-bs-fp-nobook .st-bs-fp-ddn { text-align: center; }
+.st-bs-fp-ddb.st-bs-fp-nobook .st-bs-fp-ddn { padding-left: 22px; }
 .st-bs-fp-ddb[aria-expanded="true"] { border-bottom-color: var(--fp-acc); }
 .st-bs-fp-ddb svg { flex: none; color: var(--fp-em); transition: transform 0.16s ease; }
 .st-bs-fp-ddb[aria-expanded="true"] svg { transform: rotate(180deg); color: var(--fp-acc); }
