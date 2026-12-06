@@ -5696,24 +5696,22 @@
   // 面板很矮时抽屉里放不下：刚展开的下拉列表滚进抽屉的可见范围
   function fpDdReveal() {
     const inner = document.querySelector('#st-bs-fp .fp-drawer-inner');
-    const dd = inner?.querySelector('.st-bs-fp-scl, .st-bs-fp-ddp');
+    const dd = inner?.querySelector('.st-bs-fp-scl');
     if (!dd) return;
     const ir = inner.getBoundingClientRect(), r = dd.getBoundingClientRect();
     if (r.bottom > ir.bottom) inner.scrollTop += Math.min(r.bottom - ir.bottom, r.top - ir.top - 4);
   }
 
-  // 下拉列表至少露出 3 项（选书：3 本书，不算「--- 选择以编辑 ---」和小标题）；不足 3 项就按全部的高度
+  // 抽屉里的方案下拉至少露出 3 项；不足 3 项就按全部的高度（选书 / 选预设已挪到胶囊下的弹层，不在抽屉里）
   function fpDdMin() {
     const inner = document.querySelector('#st-bs-fp .fp-drawer-inner');
     if (!inner) return;
-    inner.querySelectorAll('.st-bs-fp-ddp, .st-bs-fp-scl').forEach((box) => {
-      const isBook = box.classList.contains('st-bs-fp-ddp');
-      const sc = isBook ? box.querySelector('.st-bs-fp-ddl') : box;
-      const items = Array.from(box.querySelectorAll(isBook ? '[data-book]' : 'button[role="option"]')).filter((x) => !isBook || x.dataset.book);
+    inner.querySelectorAll('.st-bs-fp-scl').forEach((box) => {
+      const items = Array.from(box.querySelectorAll('button[role="option"]'));
       const last = items[Math.min(2, items.length - 1)] || box.lastElementChild;
-      if (!last || !sc) return;
+      if (!last) return;
       const pad = parseFloat(getComputedStyle(box).paddingBottom) || 0;
-      const need = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + sc.scrollTop + pad + 2;
+      const need = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop + pad + 2;
       const max = parseFloat(getComputedStyle(box).maxHeight) || need;
       box.style.minHeight = `${Math.ceil(Math.min(need, max))}px`;
     });
@@ -5924,7 +5922,7 @@
     const tl = o.lights ? `<span class="fp-tl" aria-hidden="true">${o.lights.map((k) => `<i class="fp-tl-d is-${k}"></i>`).join('')}</span>` : '';
     const cls = `${fp.drawer ? ' is-open' : ''}${o.lights && !o.lights.length ? ' is-unbound' : ''}${o.dirty ? ' is-dirty' : ''}${o.nobook ? ' is-nobook' : ''}`;
     const tip = o.lights ? `挂到：${o.lights.length ? o.lights.map((k) => ({ g: '全局', c: '角色', t: '当前聊天' }[k])).join('、') : '没有挂'}。` : '';
-    // 世界书页：名称区左 1/3 是看不见的选书入口（没图标、没底色）；右 2/3 照旧开合抽屉。没选书时整条都是选书入口
+    // 名称区：右 2/3 开合抽屉；左 34% 由下面的 .fp-book-hit 盖住，是看不见的选书 / 选预设入口。没选书（或读不到预设条目）时整条都是选择入口
     const inner = `${tl}<span class="fp-pull-name">${escapeHtml(o.name)}</span>${o.sc != null ? `<span class="fp-pull-sep" aria-hidden="true">·</span><span class="fp-pull-sc">${escapeHtml(o.sc)}</span>` : ''}`;
     const pill = o.nobook
       ? `<div class="fp-pull-wrap"><button type="button" class="fp-pull-pill${cls}" data-fp="dd" aria-haspopup="listbox" aria-expanded="${fp.dd}" aria-label="${fp.tab === 'preset' ? '选择预设' : '选择世界书'}">${inner}</button></div>`
