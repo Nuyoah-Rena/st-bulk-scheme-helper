@@ -2530,12 +2530,13 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   transform: translateY(calc((1 - var(--p, 0)) * -10px));
 }
 .fp-drawer.is-anim .fp-drawer-inner { transition: opacity 0.34s ease, transform 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
-/* 下拉列表开着：其他行按内容排开，只有下拉列表让位（自己滚） */
+/* 平时每一行都保持原高度（展开动画中也不压扁、不重叠）；只有下拉开着时下拉列表可以让位，
+   最矮到露出 3 项（fpDdMin 按实际行高写进 min-height），再放不下就整个抽屉内部滚动 */
 .fp-drawer-inner > * { flex: none; }
-.fp-drawer-inner > .st-bs-fp-scl { flex: 0 1 auto; min-height: 96px; }
-.fp-drawer-inner > .st-bs-fp-dd { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.fp-drawer-inner > .st-bs-fp-dd > .st-bs-fp-ddb { flex: none; }
-.fp-drawer-inner .st-bs-fp-ddp { flex: 0 1 auto; min-height: 96px; }
+.fp-drawer-inner.has-dd > .st-bs-fp-scl { flex: 0 1 auto; }
+.fp-drawer-inner.has-dd > .st-bs-fp-dd { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.fp-drawer-inner.has-dd > .st-bs-fp-dd > .st-bs-fp-ddb { flex: none; }
+.fp-drawer-inner.has-dd .st-bs-fp-ddp { flex: 0 1 auto; }
 .fp-stats {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
   margin: 0 0 8px; padding: 6px 10px; border-radius: 4px; background: var(--fp-soft);
@@ -2555,6 +2556,8 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 
 /* 条目列表 + 变暗遮罩（抽屉开着时点它收回） */
 .fp-list-wrap { position: relative; flex: 1 1 0; min-height: min(22%, 96px); display: flex; flex-direction: column; }
+/* 下拉开着时列表反正被遮罩盖着，少留一点，给下拉让空间 */
+.fp-list-wrap.has-dd { min-height: min(12%, 48px); }
 .fp-list-wrap .st-bs-fp-list { opacity: calc(1 - var(--dim, 0) * 0.52); }
 .fp-list-wrap.is-anim .st-bs-fp-list { transition: opacity 0.36s ease; }
 .fp-list-veil { position: absolute; inset: 0; z-index: 15; background: transparent; pointer-events: none; }
