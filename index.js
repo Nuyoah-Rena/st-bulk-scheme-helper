@@ -5739,7 +5739,7 @@
     const m = all.filter((n) => !q || n.toLowerCase().includes(q));
     const used = m.filter((n) => Object.keys(fpBookUses(n)).length), rest = m.filter((n) => !used.includes(n));
     const item = (n) => `<button type="button" data-book="${escapeHtml(n)}" class="${n === fp.book ? 'cur' : ''}"><span class="st-bs-fp-ddn">${escapeHtml(n)}</span>${fpTags(n)}</button>`;
-    const none = q ? '' : `<button type="button" data-book="" class="${fp.book ? '' : 'cur'}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span></button>`;
+    const none = q ? '' : `<button type="button" data-book="" class="st-bs-fp-nobook${fp.book ? '' : ' cur'}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span></button>`;
     return `<div class="st-bs-fp-ddp">${fpSearch('data-fpddq', fp.ddq, `搜索世界书（共 ${all.length} 本）`, '搜索世界书')}
       <div class="st-bs-fp-ddl">${none}${used.length ? `<h4>这个聊天在用</h4>${used.map(item).join('')}` : ''}${rest.length ? `<h4>其他</h4>${rest.map(item).join('')}` : ''}${m.length ? '' : '<div class="st-bs-fp-empty">没有这本世界书</div>'}</div></div>`;
   }
@@ -5756,7 +5756,7 @@
     fp.book = fpPickDefaultBook();
     if (!fp.book) {
       fp.world = null;
-      const pick = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
+      const pick = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb st-bs-fp-nobook" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
       return fpSplit(pick, '<div class="st-bs-fp-empty">在上面选一本世界书开始编辑</div>');
     }
     if (!fp.world || fp.world.book !== fp.book) await fpLoadWorld(fp.book);
