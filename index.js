@@ -2477,7 +2477,45 @@
     });
     return out;
   }
+  // 酒馆原生的条目编辑框：打开哪条就看哪条有没有存底，名字框跟着变色（关着的浅一档）
+  // 包一层 promptManager 的 loadPromptIntoEditForm / clearEditForm，不管是谁打开的编辑框（原生按钮、BaiBai 菜单）都能对上
+  function hookPromptEditForm() {
+    const pm = getPM();
+    if (!pm || pm.__stBsRecHook || typeof pm.loadPromptIntoEditForm !== 'function') return;
+    pm.__stBsRecHook = true;
+    const field = () => document.getElementById(`${pm.configuration?.prefix || 'completion_'}prompt_manager_popup_entry_form_name`);
+    const load = pm.loadPromptIntoEditForm, clear = pm.clearEditForm;
+    pm.loadPromptIntoEditForm = function (prompt, ...rest) {
+      const out = load.call(this, prompt, ...rest);
+      try {
+        const f = field(), id = prompt?.identifier;
+        if (f) {
+          f.dataset.stBsId = id || '';
+          markEditFormName();
+        }
+      } catch (_) { /* 只是上色，出错不影响酒馆 */ }
+      return out;
+    };
+    if (typeof clear === 'function') {
+      pm.clearEditForm = function (...a) {
+        const f = field();
+        if (f) { delete f.dataset.stBsId; f.classList.remove('st-bs-has-rec', 'st-bs-rec-off'); }
+        return clear.apply(this, a);
+      };
+    }
+  }
+  function markEditFormName() {
+    const pm = getPM(), f = document.getElementById(`${pm?.configuration?.prefix || 'completion_'}prompt_manager_popup_entry_form_name`);
+    const id = f?.dataset.stBsId;
+    if (!f || !id) return;
+    const rec = recordedIdsInCurrent().has(id);
+    const on = (getPresetOrder() || []).find((o) => o.identifier === id)?.enabled !== false;
+    f.classList.toggle('st-bs-has-rec', rec);
+    f.classList.toggle('st-bs-rec-off', rec && !on);
+  }
   function markRecordedRows() {
+    hookPromptEditForm();
+    markEditFormName();
     const rows = document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt[data-pm-identifier]');
     if (!rows.length) return;
     const rec = recordedIdsInCurrent();
@@ -5717,7 +5755,7 @@
         <label title="酒馆里的「可选过滤器」：主要关键字命中后，再按条目设的逻辑（与任意 / 与所有 / 非任何 / 非所有）检查这些词"><span>可选过滤器</span><input type="text" data-fpkey="1" autocomplete="off" placeholder="一般留空"></label></div>`;
     return { e, canEdit, html: `<div class="st-bs-fp-pv">
       <div class="st-bs-fp-pvtop">
-      <div class="st-bs-fp-pvh"><input type="text" class="st-bs-fp-pvname${e.on ? '' : ' off'}" data-fpname aria-label="条目名字" autocomplete="off" enterkeyhint="done" placeholder="${isP ? '条目名字' : '没写名字（列表里用触发词显示）'}"${canEdit ? '' : ' readonly title="酒馆的占位条目，名字不能改"'}>
+      <div class="st-bs-fp-pvh"><input type="text" class="st-bs-fp-pvname${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}" data-fpname aria-label="条目名字" autocomplete="off" enterkeyhint="done" placeholder="${isP ? '条目名字' : '没写名字（列表里用触发词显示）'}"${canEdit ? '' : ' readonly title="酒馆的占位条目，名字不能改"'}>
         <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled' : ''}><i></i></button></div>
       <div class="st-bs-fp-pvm">${escapeHtml(where)}</div>
       ${keys}
