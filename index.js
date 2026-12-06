@@ -5007,6 +5007,10 @@
     anim: null, // 重画后要接着播的动画：{ sel, t, ms }
     foldSeen: new Set(), // 这次打开面板后见过的分组（预设名|分组）：没见过的先折起来
     qfold: new Set(), // 搜索时单独的一套折叠状态（默认展开，搜索词一变就重置）
+    drawer: false, // 胶囊条下面的控制抽屉（预设/世界书、挂到、方案）开没开
+    drawerDrag: null, // 正在跟手拖抽屉：{ id, sy, ly, lt, vy, startH, full, moved }
+    drawerT: null, swallow: 0, // 拖完后吞掉紧跟的那次 click
+    nbAuto: false, // 世界书没选书时自动展开过抽屉没有
   };
   // 当前用哪套折叠状态：有搜索词用搜索那套
   const fpFolds = () => (fp.q[fp.tab].trim() ? fp.qfold : fp.fold);
@@ -5239,8 +5243,8 @@
       </div>
       <svg class="st-bs-fp-goo-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
         <filter id="st-fp-goo" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="6.5" result="blur"/>
-          <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo"/>
+          <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur"/>
+          <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 21 -8.5" result="goo"/>
         </filter></defs></svg>`;
     stopDrawerClose(win);
     document.documentElement.appendChild(win);
@@ -5330,9 +5334,12 @@
       if (goo && !e.target.closest('.fp-goo-wrap')) fpGooOpen(false);
       const sp = win.querySelector('.fp-srch-pill.is-open');
       if (sp && !e.target.closest('.fp-srch-pill') && !fp.q[fp.tab].trim()) fpSrchOpen(false);
+      // 条目列表变暗时点它：收回上面的控制抽屉
+      if (e.target.closest('.fp-list-veil')) return fpDrawerOpen(false);
       const b = e.target.closest('button');
       if (!b || !win.contains(b)) return;
       const act = b.dataset.fp;
+      if (act === 'drawer') { if (performance.now() < fp.swallow) return; return fpDrawerOpen(!fp.drawer); }
       if (act === 'mode') return fpModeOpen(!mode.classList.contains('is-open'));
       if (b.dataset.fpmode) {
         fpModeOpen(false);
@@ -5359,6 +5366,7 @@
       if (act === 'undo') { fpUndoPreset(); return fpRender(); }
       fpBodyClick(b);
     });
+    fpPullBind(win);
     const body = win.querySelector('.st-bs-fp-body');
     body.addEventListener('input', (e) => {
       const t = e.target;
@@ -5416,6 +5424,8 @@
     if (!pill || pill.classList.contains('is-open') === open) return;
     fp.so[fp.tab] = open;
     pill.classList.toggle('is-open', open);
+    pill.closest('.fp-bar')?.classList.toggle('srch-open', open);
+    if (open && fp.drawer) fpDrawerOpen(false);
     const trig = pill.querySelector('.fp-srch-trig'), inp = pill.querySelector('input');
     trig.setAttribute('aria-expanded', String(open));
     if (anim) fpPlayAnim(trig, 650);
@@ -5441,6 +5451,103 @@
     // 打开筛选球时，没字的搜索框顺便收起（放大镜不动）
     if (open && !fp.q[fp.tab].trim()) fpSrchOpen(false);
   }
+  /* ----- 控制抽屉：点胶囊名称区开合，或按住名称区 / 抽屉把手跟手拉 ----- */
+  const fpDrawerParts = () => {
+    const win = document.getElementById('st-bs-fp');
+    const dr = win?.querySelector('.fp-drawer');
+    return dr ? { win, dr, inner: dr.firstElementChild, wrap: win.querySelector('.fp-list-wrap'), bar: win.querySelector('.fp-bar'), body: dr.parentElement } : null;
+  };
+  // 抽屉完全展开的高度：内容多高就多高，但给下面的条目列表至少留一截
+  function fpDrawerFull(p) {
+    const bh = p.body.clientHeight, bar = p.bar ? p.bar.offsetHeight + 8 : 0;
+    const room = bh - bar - Math.max(72, bh * 0.22) - 10;
+    return Math.max(60, Math.min(p.inner.scrollHeight + 6, room));
+  }
+  function fpDrawerProgress(p, prog, h) {
+    const c = Math.max(0, Math.min(1, prog));
+    p.dr.style.height = `${Math.max(0, h)}px`;
+    p.inner.style.setProperty('--p', c.toFixed(3));
+    p.wrap?.style.setProperty('--dim', c.toFixed(3));
+  }
+  function fpDrawerOpen(open, animate = true) {
+    const p = fpDrawerParts();
+    const had = !open && (fp.dd || fp.pdd || fp.scdd || fp.scnew);
+    fp.drawer = open;
+    if (!open) { fp.dd = false; fp.pdd = false; fp.scdd = false; fp.scnew = false; }
+    if (!p) return;
+    if (open) { fpSrchOpen(false); fpGooOpen(false); }
+    const full = fpDrawerFull(p);
+    if (!open && p.dr.style.height === 'auto') { p.dr.style.height = `${p.dr.offsetHeight}px`; void p.dr.offsetHeight; }
+    p.dr.classList.toggle('is-anim', animate);
+    p.wrap?.classList.toggle('is-anim', animate);
+    p.dr.classList.toggle('is-open', open);
+    p.bar?.classList.toggle('drawer-open', open);
+    const pill = p.bar?.querySelector('.fp-pull-pill');
+    pill?.classList.toggle('is-open', open);
+    pill?.setAttribute('aria-expanded', String(open));
+    p.wrap?.classList.toggle('is-dimmed', open);
+    fpDrawerProgress(p, open ? 1 : 0, open ? full : 0);
+    clearTimeout(fp.drawerT);
+    fp.drawerT = setTimeout(() => {
+      if (fp.drawerDrag) return;
+      const q = fpDrawerParts();
+      if (open && fp.drawer && q) q.dr.style.height = 'auto';
+      // 收起时把开着的下拉也一起关掉（等动画播完再重画，免得跳一下）
+      if (had && !fp.drawer) fpRender();
+    }, animate ? 440 : 0);
+  }
+  // 只在胶囊名称区和抽屉把手上认下拉 / 上推，列表滚动、标题栏拖面板都不受影响
+  function fpPullBind(win) {
+    win.addEventListener('pointerdown', (e) => {
+      const el = e.target.closest?.('.fp-pull-pill, .fp-drawer-handle');
+      if (!el || (e.button && e.button !== 0) || el.closest('.fp-bar.srch-open')) return;
+      const p = fpDrawerParts();
+      if (!p) return;
+      fp.drawerDrag = { id: e.pointerId, sy: e.clientY, ly: e.clientY, lt: performance.now(), vy: 0, startH: 0, full: 0, moved: false };
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* 无所谓 */ }
+    });
+    win.addEventListener('pointermove', (e) => {
+      const d = fp.drawerDrag;
+      if (!d || e.pointerId !== d.id) return;
+      const dy = e.clientY - d.sy;
+      const p = fpDrawerParts();
+      if (!p) return;
+      if (!d.moved) {
+        if (Math.abs(dy) <= 5) return;
+        d.moved = true;
+        clearTimeout(fp.drawerT);
+        if (!fp.drawer) { fpSrchOpen(false); fpGooOpen(false); }
+        d.startH = fp.drawer ? p.dr.offsetHeight : 0;
+        d.full = fpDrawerFull(p);
+        p.dr.style.height = `${d.startH}px`;
+        p.dr.classList.remove('is-anim');
+        p.wrap?.classList.remove('is-anim');
+      }
+      const now = performance.now();
+      d.vy = (e.clientY - d.ly) / Math.max(1, now - d.lt);
+      d.ly = e.clientY; d.lt = now;
+      const raw = d.startH + dy;
+      const h = raw > d.full ? d.full + (raw - d.full) * 0.22 : Math.max(0, raw);
+      fpDrawerProgress(p, h / Math.max(1, d.full), h);
+    });
+    const finish = (e) => {
+      const d = fp.drawerDrag;
+      if (!d || e.pointerId !== d.id) return;
+      fp.drawerDrag = null;
+      if (!d.moved) return; // 没拖动就是单击，交给 click
+      fp.swallow = performance.now() + 400;
+      const p = fpDrawerParts();
+      const prog = p ? p.dr.offsetHeight / Math.max(1, d.full) : 0;
+      let open;
+      if (d.vy > 0.35) open = true;
+      else if (d.vy < -0.35) open = false;
+      else open = fp.drawer ? prog > 0.68 : prog > 0.32;
+      fpDrawerOpen(open, true);
+    };
+    win.addEventListener('pointerup', finish);
+    win.addEventListener('pointercancel', finish);
+  }
+
   const fpCurEntry = () => (fp.tab === 'preset' ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.pv);
 
   async function fpSchemeNew() {
@@ -5454,6 +5561,15 @@
     await saveScheme(mode, target, name);
     fp.scnew = false; fp.scdd = false; fp.scUndo = null;
     fpRender();
+  }
+
+  // 面板很矮时抽屉里放不下：刚展开的下拉列表滚进抽屉的可见范围
+  function fpDdReveal() {
+    const inner = document.querySelector('#st-bs-fp .fp-drawer-inner');
+    const dd = inner?.querySelector('.st-bs-fp-scl, .st-bs-fp-ddp');
+    if (!dd) return;
+    const ir = inner.getBoundingClientRect(), r = dd.getBoundingClientRect();
+    if (r.bottom > ir.bottom) inner.scrollTop += Math.min(r.bottom - ir.bottom, r.top - ir.top - 4);
   }
 
   async function fpBodyClick(b) {
@@ -5500,8 +5616,8 @@
       if (inp) { inp.value = ''; inp.focus(); inp.dispatchEvent(new Event('input', { bubbles: true })); }
       return;
     }
-    if (b.dataset.fp === 'scdd') { fp.scdd = !fp.scdd; fp.pdd = false; fp.dd = false; fp.scq = ''; fp.scnew = false; return fpRender(); }
-    if (b.dataset.fp === 'pdd') { fp.pdd = !fp.pdd; fp.scdd = false; fp.pddq = ''; return fpRender(); }
+    if (b.dataset.fp === 'scdd') { fp.scdd = !fp.scdd; fp.pdd = false; fp.dd = false; fp.scq = ''; fp.scnew = false; await fpRender(); return fpDdReveal(); }
+    if (b.dataset.fp === 'pdd') { fp.pdd = !fp.pdd; fp.scdd = false; fp.pddq = ''; await fpRender(); return fpDdReveal(); }
     if (b.dataset.fpp != null) {
       const sel = document.querySelector('#settings_preset_openai');
       if (!sel) return;
@@ -5565,7 +5681,7 @@
     }
     if (b.dataset.fp === 'esave') return fpEditSave();
     if (b.dataset.f) { fp.f[fp.tab] = b.dataset.f; fp.fpk[fp.tab] = true; fp.keepScroll = false; fp.gooClosing = true; return fpRender(); }
-    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); if (fp.dd && !fpTouch()) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
+    if (b.dataset.fp === 'dd') { fp.dd = !fp.dd; fp.ddq = ''; fp.scdd = false; await fpRender(); fpDdReveal(); if (fp.dd && !fpTouch()) document.querySelector('#st-bs-fp [data-fpddq]')?.focus(); return; }
     if (b.dataset.book != null) {
       fp.book = b.dataset.book || null; fp.dd = false; fp.scdd = false; fp.scUndo = null; fp.q.world = ''; fp.keepScroll = false;
       await fpLoadWorld(fp.book);
@@ -5587,15 +5703,20 @@
       <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled title="酒馆不允许关这个条目"' : ''}><i></i></button>
     </div>`;
 
-  function fpSchemeBlock(mode, target, entries) {
+  // 方案状态：hit = 和现在开关一致的方案；cur =「当前方案」（一致的那个，都不一致就是上次用的那个）
+  function fpSchemeState(mode, target, entries) {
     const sc = fpSchemes(mode, target), names = Object.keys(sc);
     const diffs = names.map((n) => [n, fpSchemeDiff(sc[n], entries)]);
     const dmap = new Map(diffs);
     const active = (mode === 'preset' ? getStore().activePresetScheme : getStore().activeWorldScheme)?.[target];
     // 好几个方案都一致时，优先算刚用过的那个
     const hit = (active && dmap.get(active) === 0 ? active : null) || diffs.find(([, d]) => d === 0)?.[0] || null;
-    // 「当前方案」：和开关一致的那个；都不一致就是上次用的那个
     const cur = hit || (active && hasOwn(sc, active) ? active : null);
+    return { names, dmap, hit, cur };
+  }
+
+  function fpSchemeBlock(mode, target, entries) {
+    const { names, dmap, hit, cur } = fpSchemeState(mode, target, entries);
     fp.scCur = cur;
     let status;
     if (!names.length) status = '还没有方案。点上面的方案框，选「新建方案」把当前开关存下来。';
@@ -5654,14 +5775,20 @@
   const fpClr = '<button type="button" class="st-bs-fp-clr" data-fp="clr" aria-label="清空" title="清空">' + '__X__' + '</button>';
   const fpSearch = (attr, value, ph, label, extra = '') => `<label class="st-bs-fp-srch">${FP_ICON.search}<input type="search" ${attr} placeholder="${escapeHtml(ph)}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" autocomplete="off" enterkeyhint="search">${fpClr.replace('__X__', FP_ICON.x)}${extra}</label>`;
 
-  // 工具条：折叠全部（只有预设页有分组时才有）+ 向右长出的搜索胶囊 + 左弧液态筛选球
-  function fpTools(foldBtn = '') {
+  // 一体化胶囊条：左边「[红绿灯] 名称 · 方案名」（点或往下拉开控制抽屉），右边双箭头、向左长的搜索条、左弧液态筛选球
+  // o: { name, sc（方案名，null 不显示）, lights（世界书已挂上的 g/c/t）, dirty, nobook, tools, foldBtn }
+  function fpBarHtml(o) {
     const t = fp.tab, q = fp.q[t], hasQ = Boolean(q.trim());
-    const open = fp.so[t];
+    const tools = o.tools !== false, open = tools && fp.so[t];
     const val = fp.fpk[t] ? fp.f[t] : 'none', gOpen = Boolean(fp.gooClosing);
     const balls = [['all', '全部', '全部'], ['on', '开', '只看开着的'], ['off', '关', '只看关着的']];
-    return `<div class="st-bs-fp-tools">${foldBtn}
-      <div class="fp-srch-slot"><div class="fp-srch-pill${open ? ' is-open' : ''}${hasQ ? ' has-val' : ''}">
+    const tl = o.lights ? `<span class="fp-tl" aria-hidden="true">${o.lights.map((k) => `<i class="fp-tl-d is-${k}"></i>`).join('')}</span>` : '';
+    const cls = `${fp.drawer ? ' is-open' : ''}${o.lights && !o.lights.length ? ' is-unbound' : ''}${o.dirty ? ' is-dirty' : ''}${o.nobook ? ' is-nobook' : ''}`;
+    const tip = o.lights ? `挂到：${o.lights.length ? o.lights.map((k) => ({ g: '全局', c: '角色', t: '当前聊天' }[k])).join('、') : '没有挂'}。` : '';
+    const pill = `<button type="button" class="fp-pull-pill${cls}" data-fp="drawer" aria-expanded="${fp.drawer}" title="${tip}点击或往下拉，展开控制面板">${tl}<span class="fp-pull-name">${escapeHtml(o.name)}</span>${o.sc != null ? `<span class="fp-pull-sep" aria-hidden="true">·</span><span class="fp-pull-sc">${escapeHtml(o.sc)}</span>` : ''}</button>`;
+    const right = !tools ? '' : `<span class="fp-bar-div" aria-hidden="true"></span>${o.foldBtn || ''}
+      <div class="fp-srch-spacer" aria-hidden="true"></div>
+      <div class="fp-srch-layer"><div class="fp-srch-pill${open ? ' is-open' : ''}${hasQ ? ' has-val' : ''}">
         <button type="button" class="fp-srch-trig" data-fp="srch" aria-expanded="${open}" aria-label="搜索条目" title="搜索">${FP_ICON.mag}</button>
         <input type="search" data-fpq placeholder="搜索条目" value="${escapeHtml(q)}" aria-label="搜索条目" autocomplete="off" enterkeyhint="search">
         <button type="button" class="fp-srch-act fp-srch-clr" data-fp="clr" title="清空" aria-label="清空">${FP_ICON.x}</button>
@@ -5670,11 +5797,11 @@
       <div class="fp-goo-wrap${gOpen ? ' is-open' : ''}" data-val="${val}">
         <div class="fp-goo-blobs" aria-hidden="true">${['all', 'on', 'off', 'main'].map((k) => `<span class="fp-goo-blob" data-k="${k}"></span>`).join('')}</div>
         <div class="fp-goo-btns" role="group" aria-label="筛选">
-          ${balls.map(([k, tip, l]) => `<button type="button" class="fp-goo-btn" data-k="${k}" data-f="${k}" data-tip="${tip}" aria-label="${l}" aria-pressed="${val === k}">${FP_PHASE[k]}</button>`).join('')}
+          ${balls.map(([k, tp, l]) => `<button type="button" class="fp-goo-btn" data-k="${k}" data-f="${k}" data-tip="${tp}" aria-label="${l}" aria-pressed="${val === k}">${FP_PHASE[k]}</button>`).join('')}
           <button type="button" class="fp-goo-btn" data-k="main" data-fp="goo" aria-expanded="${gOpen}" aria-label="${gOpen ? '收起筛选' : '展开筛选'}" title="筛选：${{ none: '全部', all: '全部', on: '开', off: '关' }[val]}">${fpGooMain(gOpen, val)}</button>
         </div>
-      </div>
-    </div>`;
+      </div>`;
+    return `<div class="fp-bar${fp.drawer ? ' drawer-open' : ''}${open ? ' srch-open' : ''}">${pill}${right}</div>`;
   }
 
   const fpPass = (e) => {
@@ -5682,17 +5809,24 @@
     return (f === 'all' || (f === 'on') === e.on) && (!q || e.name.toLowerCase().includes(q) || e.content.toLowerCase().includes(q));
   };
 
-  // 列表页分三块：上面（目标、方案）固定；工具条单独一行（筛选球上下伸出来不被裁掉）；下面条目列表自己滚
-  // 有下拉框开着：顶部区域按内容排开（不限高、不在里面滚），下面的行往下推，条目列表临时变矮
-  const fpSplit = (top, list, tools = '') => {
-    const dd = fp.scdd || (fp.tab === 'preset' ? fp.pdd : fp.dd);
-    return `<div class="st-bs-fp-top${dd ? ' has-dd' : ''}">${top}</div>${tools}<div class="st-bs-fp-list">${list}</div>`;
-  };
+  // 列表页分三块：胶囊条 → 控制抽屉（统计、预设/世界书、挂到、方案；收起时高度 0）→ 条目列表（抽屉开着时变暗，点一下收回）
+  // 抽屉开着重画时直接是展开的样子，不再播动画
+  function fpSplit(o) {
+    const on = fp.drawer;
+    const stats = o.stats ? `<div class="fp-stats">${o.stats}</div>` : '';
+    return `${fpBarHtml(o)}
+      <div class="fp-drawer${on ? ' is-open' : ''}" style="height:${on ? 'auto' : '0px'}"><div class="fp-drawer-inner" style="--p:${on ? 1 : 0}">${stats}${o.top || ''}
+        <button type="button" class="fp-drawer-handle" data-fp="drawer" title="向上推或点击收回" aria-label="收回控制面板"></button></div></div>
+      <div class="fp-list-wrap${on ? ' is-dimmed' : ''}" style="--dim:${on ? 1 : 0}"><div class="st-bs-fp-list">${o.list}</div><div class="fp-list-veil" title="点击收回上方控制区"></div></div>`;
+  }
+  const fpStat = (label, val) => `<span>${label} <strong>${val}</strong></span>`;
+  const FP_STAT_SEP = '<span class="fp-stats-sep" aria-hidden="true">|</span>';
 
   function fpPresetHtml() {
     const pname = getPresetName(), entries = fpPresetEntries();
-    if (!entries.length) return fpSplit('', '<div class="st-bs-fp-empty">读不到预设条目。请确认 API 是「聊天补全」，并且预设已经加载好。</div>');
+    if (!entries.length) return fpSplit({ name: pname || '预设', sc: null, tools: false, top: fpPresetPicker(), list: '<div class="st-bs-fp-empty">读不到预设条目。请确认 API 是「聊天补全」，并且预设已经加载好。</div>' });
     const top = `${fpPresetPicker()}${fpSchemeBlock('preset', pname, entries)}`;
+    const ss = fpSchemeState('preset', pname, entries);
     // 分组按第一次出现的顺序排；没分组的连续条目各成一段「未分组」
     const blocks = [];
     entries.forEach((e) => {
@@ -5728,7 +5862,9 @@
     const allFolded = keys.length && keys.every((k) => folds.has(`preset:${k}`));
     const foldBtn = keys.length ? `<button type="button" class="fp-fa${allFolded ? ' is-folded' : ''}" data-fp="foldall" title="${allFolded ? '展开全部分组' : '折叠全部分组'}" aria-label="${allFolded ? '展开全部分组' : '折叠全部分组'}">${FP_ICON.fold}</button>` : '';
     if (!any) list += '<div class="st-bs-fp-empty">没有符合条件的条目</div>';
-    return fpSplit(top, list, fpTools(foldBtn));
+    const offG = power ? blocks.filter((b) => b.gid && power[b.gid] === false).length : 0;
+    const stats = `${fpStat('条目', `${entries.filter((x) => x.on).length} / ${entries.length}`)} 开${power && hasGroups ? `${FP_STAT_SEP}${fpStat('断电分组', offG)} 个` : ''}`;
+    return fpSplit({ name: pname, sc: ss.cur || '无方案', dirty: Boolean(ss.cur && ss.cur !== ss.hit), foldBtn, stats, top, list });
   }
 
   const FP_USE = { g: '全局', c: '角色', t: '聊天' };
@@ -5754,17 +5890,21 @@
 
   async function fpWorldHtml() {
     const names = fpWorldNames();
-    if (!names.length) return fpSplit('', '<div class="st-bs-fp-empty">还没有任何世界书。</div>');
+    if (!names.length) return fpSplit({ name: '世界书', sc: null, tools: false, list: '<div class="st-bs-fp-empty">还没有任何世界书。</div>' });
     fp.book = fpPickDefaultBook();
     if (!fp.book) {
       fp.world = null;
+      // 还没选书：第一次到这里时自动展开抽屉，直接就能选
+      if (!fp.nbAuto) { fp.nbAuto = true; fp.drawer = true; }
       const pick = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb st-bs-fp-nobook" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${FP_NO_BOOK}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
-      return fpSplit(pick, '<div class="st-bs-fp-empty">在上面选一本世界书开始编辑</div>');
+      return fpSplit({ name: FP_NO_BOOK, sc: null, nobook: true, tools: false, top: pick, list: '<div class="st-bs-fp-empty">点上面的胶囊条，选一本世界书开始编辑</div>' });
     }
+    fp.nbAuto = false;
     if (!fp.world || fp.world.book !== fp.book) await fpLoadWorld(fp.book);
     const u = fpBookUses(fp.book), ch = fpCharFile(), ctx = getCtx();
     let top = `<div class="st-bs-fp-dd"><button type="button" class="st-bs-fp-ddb" data-fp="dd" aria-expanded="${fp.dd}"><span class="st-bs-fp-ddn">${escapeHtml(fp.book)}</span><span class="st-bs-fp-tags">${fpTags(fp.book)}</span>${FP_ICON.chev}</button>${fp.dd ? fpDropdown() : ''}</div>`;
-    const btn = (k, label, disabled, title) => `<button type="button" class="st-bs-fp-bt" data-bind="${k}" aria-pressed="${Boolean(u[k])}"${disabled ? ' disabled' : ''}${title ? ` title="${escapeHtml(title)}"` : ''}>${u[k] ? FP_ICON.check : ''}${escapeHtml(label)}</button>`;
+    // 按钮左边的小圆点和胶囊条上的红绿灯一一对应：全局红、角色绿、当前聊天黄
+    const btn = (k, label, disabled, title) => `<button type="button" class="st-bs-fp-bt" data-bind="${k}" aria-pressed="${Boolean(u[k])}"${disabled ? ' disabled' : ''}${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(label)}</button>`;
     top += `<div class="st-bs-fp-bind" role="group" aria-label="把这本世界书挂到"><span class="st-bs-fp-bl">挂到</span>
       ${btn('g', '全局')}
       ${btn('c', ch ? `角色「${ch.name}」` : '角色', !ch || u.c === 'primary', !ch ? '群聊或没选角色时不能挂到角色' : (u.c === 'primary' ? '这是角色卡自带的主世界书，请在角色卡里更换' : '挂成角色的附加世界书，不影响角色卡自带的主世界书'))}
@@ -5776,7 +5916,10 @@
     const list = shown.length
       ? `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div><div class="st-bs-fp-legend"><span><i class="st-bs-fp-dot t-c"></i>常驻</span><span><i class="st-bs-fp-dot t-t"></i>触发</span><span><i class="st-bs-fp-dot t-v"></i>向量化</span></div>`
       : `<div class="st-bs-fp-empty">${entries.length ? '没有符合条件的条目' : '这本世界书是空的'}</div>`;
-    return fpSplit(top, list, fpTools());
+    const lights = ['g', 'c', 't'].filter((k) => u[k]);
+    const ss = fpSchemeState('world', fp.book, entries);
+    const stats = `${fpStat('条目', `${entries.filter((x) => x.on).length} / ${entries.length}`)} 开${FP_STAT_SEP}${fpStat('已挂载', lights.length)} 处`;
+    return fpSplit({ name: fp.book, lights, sc: ss.cur || '无方案', dirty: Boolean(ss.cur && ss.cur !== ss.hit), stats, top, list });
   }
 
   const fpFindBarOn = () => fpUi().fpFindBar !== false;
@@ -5959,6 +6102,8 @@
   async function fpRender() {
     const win = document.getElementById('st-bs-fp');
     if (!win || !win.classList.contains('open')) return;
+    // 正在跟手拉抽屉：等松手再重画，免得拉到一半抽屉被换掉
+    if (fp.drawerDrag?.moved) { clearTimeout(fp.renderWait); fp.renderWait = setTimeout(fpRender, 200); return; }
     const seq = ++fp.renderSeq;
     const body = win.querySelector('.st-bs-fp-body');
     const pv = fp.view === 'preview';
@@ -5996,12 +6141,15 @@
     if (seq !== fp.renderSeq) return; // 期间又触发了一次渲染，用新的
     // 同一页里刷新（点开关、折叠等）保持列表滚动位置
     const old = fpListEl(), keep = fp.keepScroll !== false && old ? old.scrollTop : 0;
+    const keepIn = body.querySelector('.fp-drawer-inner')?.scrollTop || 0;
     fp.keepScroll = true;
     fpHl.box = null;
     body.classList.remove('pvmode');
     body.innerHTML = html;
     const list = fpListEl();
     if (list) list.scrollTop = keep;
+    const inner = body.querySelector('.fp-drawer-inner');
+    if (inner) inner.scrollTop = keepIn;
     refocus();
     // 选了筛选球：新画的球先是张开的，再收回去，收回动画才看得到
     if (fp.gooClosing) { fp.gooClosing = false; fpGooOpen(false); }
@@ -6018,6 +6166,7 @@
     else fpPlace(win, (window.innerWidth - win.offsetWidth) / 2, window.innerHeight - win.offsetHeight - 80);
     fp.world = null;
     fp.foldSeen.clear(); // 每次打开都从全折叠开始
+    fp.drawer = false; fp.nbAuto = false; fp.drawerDrag = null; // 每次打开面板，控制抽屉先收着
     fpToastWatch();
     fpRender();
   }
