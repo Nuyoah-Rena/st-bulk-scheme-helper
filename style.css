@@ -2620,6 +2620,27 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-pill.open { display: inline-flex; }
 .st-bs-fp-pill svg { color: var(--SmartThemeQuoteColor, #e18a24); }
 
+/* 面板开着时酒馆提示条被挪到 <html> 下（见 fpToastLift），这里补上酒馆原本写在「body #toast-container」上的样式 */
+html > #toast-container { margin-top: var(--topBarBlockSize); font-family: var(--mainFontFamily); color: var(--SmartThemeBodyColor); }
+html > #toast-container > div { opacity: 1; filter: unset; padding: 10px 10px 10px 50px; font-size: calc(var(--mainFontSize) * 0.95); width: 300px; }
+html > #toast-container .toast.toast-non-interactable { cursor: default; }
+html > #toast-container .toast-success { background-color: #5d9e5d; }
+html > #toast-container .toast-error { background-color: #a83c36; }
+html > #toast-container .toast-info { background-color: #4092aa; }
+html > #toast-container .toast-warning { background-color: #e29325; }
+
+/* 下拉框开着：顶部区域按内容排开，下面的行往下推；只有下拉列表和条目列表会让位 */
+.st-bs-fp-list { min-height: 0; }
+.st-bs-fp-top.has-dd { flex: 0 1 auto; max-height: none; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.st-bs-fp-top.has-dd > * { flex: none; }
+.st-bs-fp-top.has-dd > .st-bs-fp-scl { flex: 0 1 auto; min-height: 96px; }
+.st-bs-fp-top.has-dd > .st-bs-fp-dd { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.st-bs-fp-top.has-dd > .st-bs-fp-dd > .st-bs-fp-ddb { flex: none; }
+.st-bs-fp-top.has-dd .st-bs-fp-ddp { flex: 0 1 auto; min-height: 96px; }
+.st-bs-fp-ddl { min-height: 0; }
+.st-bs-fp-top.has-dd ~ .st-bs-fp-list { flex: 1 1 0; }
+/* 面板实在太矮（比如键盘弹起）、下拉缩到最小也放不下时，顶部区域可以滚动，不会把下面的行裁掉 */
+
 @media (prefers-reduced-motion: reduce) {
   .st-bs-fp *, .st-bs-fp *::before, .st-bs-fp *::after, .st-bs-fp-pill { transition: none !important; animation: none !important; }
 }

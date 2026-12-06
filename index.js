@@ -4898,7 +4898,11 @@
     so: { preset: false, world: false }, // 搜索胶囊是否展开（每页各记各的）
     fpk: { preset: false, world: false }, // 这一页选过筛选没有（没选过筛选球显示「+」）
     anim: null, // 重画后要接着播的动画：{ sel, t, ms }
+    foldSeen: new Set(), // 这次打开面板后见过的分组（预设名|分组）：没见过的先折起来
+    qfold: new Set(), // 搜索时单独的一套折叠状态（默认展开，搜索词一变就重置）
   };
+  // 当前用哪套折叠状态：有搜索词用搜索那套
+  const fpFolds = () => (fp.q[fp.tab].trim() ? fp.qfold : fp.fold);
   const fpHl = { box: null };
   // 全角逗号一律当半角用（世界书触发词）
   const fpHalfComma = (s) => String(s ?? '').replace(/，/g, ',');
@@ -5243,7 +5247,7 @@
     const body = win.querySelector('.st-bs-fp-body');
     body.addEventListener('input', (e) => {
       const t = e.target;
-      if (t.dataset.fpq != null) { fp.q[fp.tab] = t.value; fp.keepScroll = false; fpRender(); }
+      if (t.dataset.fpq != null) { fp.q[fp.tab] = t.value; fp.qfold.clear(); fp.keepScroll = false; fpRender(); }
       else if (t.dataset.fpddq != null) { fp.ddq = t.value; fpRender(); }
       else if (t.dataset.fpscq != null) { fp.scq = t.value; fpRender(); }
       else if (t.dataset.fppq != null) { fp.pddq = t.value; fpRender(); }
@@ -5354,8 +5358,8 @@
       const k = `${fp.tab}:${b.dataset.g}`, grp = b.closest('.st-bs-fp-grp');
       // 吸在顶上的分组名被点了：折起来后把这个分组拉回视野
       const stuck = list && grp && grp.getBoundingClientRect().top < list.getBoundingClientRect().top - 1;
-      const folding = !fp.fold.has(k);
-      folding ? fp.fold.add(k) : fp.fold.delete(k);
+      const fs = fpFolds(), folding = !fs.has(k);
+      folding ? fs.add(k) : fs.delete(k);
       await fpRender();
       const l2 = fpListEl();
       if (stuck && folding && l2) {
@@ -5422,8 +5426,8 @@
     }
     if (b.dataset.fp === 'foldall') {
       const keys = fp.groupKeys || [];
-      const all = keys.every((k) => fp.fold.has(`preset:${k}`));
-      keys.forEach((k) => (all ? fp.fold.delete(`preset:${k}`) : fp.fold.add(`preset:${k}`)));
+      const fs = fpFolds(), all = keys.every((k) => fs.has(`preset:${k}`));
+      keys.forEach((k) => (all ? fs.delete(`preset:${k}`) : fs.add(`preset:${k}`)));
       fpAnimLater('.fp-fa', 620);
       await fpRender();
       if (!all && fpListEl()) fpListEl().scrollTop = 0;
@@ -5561,7 +5565,11 @@
   };
 
   // 列表页分三块：上面（目标、方案）固定；工具条单独一行（筛选球上下伸出来不被裁掉）；下面条目列表自己滚
-  const fpSplit = (top, list, tools = '') => `<div class="st-bs-fp-top">${top}</div>${tools}<div class="st-bs-fp-list">${list}</div>`;
+  // 有下拉框开着：顶部区域按内容排开（不限高、不在里面滚），下面的行往下推，条目列表临时变矮
+  const fpSplit = (top, list, tools = '') => {
+    const dd = fp.scdd || (fp.tab === 'preset' ? fp.pdd : fp.dd);
+    return `<div class="st-bs-fp-top${dd ? ' has-dd' : ''}">${top}</div>${tools}<div class="st-bs-fp-list">${list}</div>`;
+  };
 
   function fpPresetHtml() {
     const pname = getPresetName(), entries = fpPresetEntries();
@@ -5575,7 +5583,7 @@
       else if (last && !last.gid) last.items.push(e);
       else blocks.push({ gid: '', name: '未分组', items: [e], key: `loose${blocks.length}` });
     });
-    const power = readGroupPower();
+    const power = readGroupPower(), folds = fpFolds();
     const hasGroups = blocks.some((b) => b.gid);
     const q = fp.q.preset.trim();
     let any = false, list = '';
@@ -5585,7 +5593,11 @@
       if (!shown.length) return;
       any = true;
       if (!hasGroups) { list += `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div>`; return; }
-      const key = b.gid || b.key, fold = fp.fold.has(`preset:${key}`);
+      const key = b.gid || b.key;
+      // 这次打开面板后第一次见到的分组：先折起来
+      const seen = `${pname}|${key}`;
+      if (!fp.foldSeen.has(seen)) { fp.foldSeen.add(seen); fp.fold.add(`preset:${key}`); }
+      const fold = folds.has(`preset:${key}`);
       keys.push(key);
       // 分组供电：只有 BaiBai 的分组在页面上时才知道状态、才能切
       const pw = b.gid && power && hasOwn(power, b.gid) ? power[b.gid] : null;
@@ -5595,7 +5607,7 @@
         <div class="st-bs-fp-gl">${shown.map(fpEntryRow).join('')}</div></div>`;
     });
     fp.groupKeys = keys;
-    const allFolded = keys.length && keys.every((k) => fp.fold.has(`preset:${k}`));
+    const allFolded = keys.length && keys.every((k) => folds.has(`preset:${k}`));
     const foldBtn = keys.length ? `<button type="button" class="fp-fa${allFolded ? ' is-folded' : ''}" data-fp="foldall" title="${allFolded ? '展开全部分组' : '折叠全部分组'}" aria-label="${allFolded ? '展开全部分组' : '折叠全部分组'}">${FP_ICON.fold}</button>` : '';
     if (!any) list += '<div class="st-bs-fp-empty">没有符合条件的条目</div>';
     return fpSplit(top, list, fpTools(foldBtn));
@@ -5881,7 +5893,24 @@
     else if (Array.isArray(ui.fpPos)) fpPlace(win, ui.fpPos[0], ui.fpPos[1]);
     else fpPlace(win, (window.innerWidth - win.offsetWidth) / 2, window.innerHeight - win.offsetHeight - 80);
     fp.world = null;
+    fp.foldSeen.clear(); // 每次打开都从全折叠开始
+    fpToastWatch();
     fpRender();
+  }
+
+  // 酒馆的提示条（toastr）放在 <body> 里；主题或脚本让 <body> 自成一层时，提示会被挂在 <html> 上的面板盖住。
+  // 面板开着时，把直接放在 <body> 下的提示容器挪到 <html> 下，它自己的层级（999999）就能排在面板上面。
+  // 放在酒馆弹窗里的提示容器不动（那是酒馆自己挪进去的）。
+  let fpToastObs = null;
+  function fpToastLift() {
+    const tc = document.getElementById('toast-container');
+    if (tc && tc.parentElement === document.body && document.getElementById('st-bs-fp')?.classList.contains('open')) document.documentElement.appendChild(tc);
+  }
+  function fpToastWatch() {
+    fpToastLift();
+    if (fpToastObs || !window.MutationObserver) return;
+    fpToastObs = new MutationObserver(fpToastLift);
+    fpToastObs.observe(document.body, { childList: true });
   }
 
   function fpClose() {
