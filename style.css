@@ -2143,6 +2143,7 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
   --fp-tl-g: #e85d56;
   --fp-tl-c: #3ec26d;
   --fp-tl-t: #eab232;
+  --fp-del: #dc5852;
   --fp-sheet: color-mix(in srgb, var(--fp-bg) 95%, var(--fp-ink) 5%);
   --fp-field: color-mix(in srgb, var(--fp-ink) 6%, var(--fp-bg));
   position: fixed;
@@ -2690,15 +2691,76 @@ html:has(#st-bs-modal-backdrop > .st-bs-subpop-solo) #st-bs-rec-fold-btn {
 .st-bs-fp-tag { font-size: 11px; font-weight: 500; padding: 1px 6px; border-radius: 2px; border: 1px solid var(--fp-line-hi); color: var(--fp-em); white-space: nowrap; }
 .st-bs-fp-tag.use { border-color: var(--fp-acc); color: var(--fp-acc); }
 
+/* ===== 条目：无背景色纯 SVG 左滑槽 + 预设三横组内拖拽 ===== */
+.st-bs-fp-gl { position: relative; }
 .st-bs-fp-ent {
-  display: flex; align-items: center; gap: 8px; padding: 3px 2px 3px 8px;
+  position: relative; overflow: hidden;
   border-bottom: 1px solid color-mix(in srgb, var(--fp-ink) 9%, transparent);
-  transition: background-color 0.14s ease;
+  background: var(--fp-bg);
 }
-.st-bs-fp-ent:hover { background: var(--fp-soft); }
-.st-bs-fp-eb { flex: 1; display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 5px 0; border: 0; background: none; text-align: left; }
+
+/* 右侧隐藏操作槽：无背景色、无边框线，纯悬浮图标（78px） */
+.fp-ent-acts {
+  position: absolute; top: 0; right: 0; bottom: 0;
+  width: 78px; padding-right: 4px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 2px;
+  z-index: 1;
+  opacity: calc(var(--sx, 0) * 1.15);
+  pointer-events: none;
+}
+.st-bs-fp-ent.sw-open .fp-ent-acts { pointer-events: auto; }
+.fp-ent-act {
+  width: 36px; height: 42px; flex: none;
+  display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: 50%;
+  background: transparent !important;
+  transition: opacity 0.16s ease, transform 0.14s ease;
+}
+.fp-ent-act svg { width: 17px; height: 17px; display: block; transition: transform 0.14s ease; }
+.fp-ent-act:active svg { transform: scale(0.82); }
+.fp-ent-act:active { opacity: 0.65; }
+.fp-ent-act.is-dup { color: var(--fp-acc); }
+.fp-ent-act.is-del { color: var(--fp-del); }
+
+/* 前景条目内容层 */
+.fp-ent-face {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 2px 3px 4px;
+  background: var(--fp-bg);
+  transform: translateX(calc(var(--sx, 0) * -78px));
+  will-change: transform;
+}
+.st-bs-fp-ent.sw-snap .fp-ent-face { transition: transform 0.32s cubic-bezier(0.22, 1.04, 0.36, 1); }
+.st-bs-fp-ent.sw-snap .fp-ent-acts { transition: opacity 0.24s ease; }
+
+.fp-drag-hd {
+  flex: none; width: 28px; height: 44px; display: grid; place-items: center;
+  color: var(--fp-em); opacity: 0.45; touch-action: none; cursor: grab;
+  user-select: none; -webkit-user-select: none;
+  transition: color 0.16s ease, opacity 0.16s ease;
+}
+.fp-drag-hd:hover { opacity: 0.85; color: var(--fp-ink); }
+.fp-drag-hd svg { width: 15px; height: 15px; display: block; pointer-events: none; }
+
+.st-bs-fp-ent.is-dragging { z-index: 15; overflow: visible; border-radius: 3px; border-bottom-color: transparent; }
+.st-bs-fp-ent.is-dragging .fp-ent-face { border-radius: 3px; outline: 1.5px solid var(--fp-acc); outline-offset: -1.5px; background: color-mix(in srgb, var(--fp-acc) 9%, var(--fp-bg)); }
+.st-bs-fp-ent.is-dragging .fp-drag-hd { color: var(--fp-acc); opacity: 1; cursor: grabbing; }
+
+@keyframes fp-dup-glow {
+  0%   { background-color: color-mix(in srgb, var(--fp-acc) 26%, var(--fp-bg)); }
+  100% { background-color: var(--fp-bg); }
+}
+.st-bs-fp-ent.is-fresh .fp-ent-face { animation: fp-dup-glow 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+.st-bs-fp[data-tab="world"] .fp-ent-face,
+.st-bs-fp.no-sort .fp-ent-face { padding-left: 8px; }
+.st-bs-fp.no-sort .fp-drag-hd { display: none; }
+
+.st-bs-fp-eb { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 5px 0; border: 0; background: none; text-align: left; }
 .st-bs-fp-et { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-.st-bs-fp-en { display: block; font-size: 14px; font-weight: 500; line-height: 1.35; }
+.st-bs-fp-en-row { display: flex; align-items: center; gap: 6px; }
+.st-bs-fp-en { display: block; font-size: 14px; font-weight: 500; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bs-fp-es { display: block; font-size: 12px; color: var(--fp-em); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-bs-fp-ent.off .st-bs-fp-en { color: var(--fp-em); font-weight: 400; text-decoration: line-through; }
 
