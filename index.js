@@ -5139,30 +5139,63 @@
     return true;
   }
 
-  function fpDupPreset(id) {
+    async function fpDupPreset(id) {
     const pm = getPM(), order = getPresetOrder(), prompts = pm?.serviceSettings?.prompts;
     if (!pm || !Array.isArray(order) || !Array.isArray(prompts)) return;
     const pi = prompts.findIndex((x) => x?.identifier === id);
     const oi = order.findIndex((x) => x?.identifier === id);
     const origP = prompts[pi];
     if (!origP || origP.marker || oi < 0) return;
-    const used = new Set(prompts.map((p) => p?.identifier));
-    let newId = crypto?.randomUUID ? crypto.randomUUID() : `dup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    while (used.has(newId)) newId = `${newId}_${Math.random().toString(36).slice(2, 5)}`;
-    const copyP = structuredClone(origP);
-    copyP.identifier = newId;
-    copyP.name = `${String(origP.name ?? '').trim() || id} (副本)`;
-    prompts.splice(pi + 1, 0, copyP);
-    const copyO = { ...structuredClone(order[oi]), identifier: newId, enabled: order[oi].enabled !== false };
-    order.splice(oi + 1, 0, copyO);
-    const groups = openaiMod?.oai_settings?.extensions?.baibaiToolkit?.presetPromptGroups;
-    const gid = groups?.prompts?.[id]?.groupId;
-    if (gid && groups?.prompts) groups.prompts[newId] = { groupId: gid };
+
+    const copyName = `${String(origP.name ?? '').trim() || id} (副本)`;
+    let newId = null, usedBaiBai = false;
+
+    // 优先借用 BaiBai 自己的复制按钮，让 BaiBai 私有缓存同步记住新副本的分组归属
+    state.inserting = true;
+    try {
+      await ensureRowInDom(id);
+      const before = new Set(order.map((o) => o?.identifier));
+      const copyBtn = document.querySelector(rowSelector(id))?.querySelector('[data-preset-prompt-action="copy"]');
+      if (copyBtn) {
+        copyBtn.click();
+        for (let t = 0; t < 20; t++) {
+          const found = order.find((o) => o?.identifier && !before.has(o.identifier));
+          if (found) { newId = found.identifier; break; }
+          await sleep(50);
+        }
+        if (newId) {
+          usedBaiBai = true;
+          const copyP = pm.getPromptById?.(newId) || prompts.find((x) => x?.identifier === newId);
+          if (copyP) copyP.name = copyName;
+          pm.saveServiceSettings?.();
+        }
+      }
+    } finally {
+      state.inserting = false;
+      collapseExpandedByUs();
+    }
+
+    // 没装 BaiBai 或找不到复制按钮时，走原生兜底逻辑
+    if (!newId) {
+      const used = new Set(prompts.map((p) => p?.identifier));
+      newId = crypto?.randomUUID ? crypto.randomUUID() : `dup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      while (used.has(newId)) newId = `${newId}_${Math.random().toString(36).slice(2, 5)}`;
+      const copyP = structuredClone(origP);
+      copyP.identifier = newId;
+      copyP.name = copyName;
+      prompts.splice(pi + 1, 0, copyP);
+      const copyO = { ...structuredClone(order[oi]), identifier: newId, enabled: order[oi].enabled !== false };
+      order.splice(oi + 1, 0, copyO);
+      const groups = openaiMod?.oai_settings?.extensions?.baibaiToolkit?.presetPromptGroups;
+      const gid = groups?.prompts?.[id]?.groupId;
+      if (gid && groups?.prompts) groups.prompts[newId] = { groupId: gid };
+      pm.render?.(false); pm.saveServiceSettings?.();
+    }
+
     fp.freshId = newId;
-    pm.render?.(false); pm.saveServiceSettings?.();
     if (state.preset.bulk) setTimeout(() => injectCheckboxes('preset'), 60);
     fpRender();
-    notify('success', '已复制为副本');
+    if (!usedBaiBai) notify('success', '已复制为副本');
   }
 
   function fpDelPreset(id) {
