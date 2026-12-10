@@ -4788,7 +4788,7 @@
     if (!sp || !Array.isArray(sp.prompts) || !Array.isArray(sp.prompt_order)) return null;
     const cid = pm.activeCharacter?.id ?? pm.configuration?.promptOrder?.dummyId;
     const entry = sp.prompt_order.find((x) => String(x?.character_id) === String(cid));
-    return Array.isArray(entry?.order) ? { prompts: sp.prompts, order: entry.order } : null;
+        return Array.isArray(entry?.order) ? { prompts: sp.prompts, order: entry.order, groups: sp.extensions?.baibaiToolkit?.presetPromptGroups || null } : null;
   }
 
   function scheduleAutoRecord() { clearTimeout(autoTimer); autoTimer = setTimeout(autoRecordPass, 1500); }
@@ -4985,6 +4985,9 @@
     plus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    grip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>',
+    dup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>',
   };
   // 筛选球图标：全部 = 半月明暗，开 = 太阳，关 = 弯月
   const FP_PHASE = {
@@ -5011,6 +5014,7 @@
     drawer: false, // 胶囊条下面的控制抽屉（预设/世界书、挂到、方案）开没开
     drawerDrag: null, // 正在跟手拖抽屉：{ id, sy, ly, lt, vy, startH, full, moved }
     drawerT: null, swallow: 0, // 拖完后吞掉紧跟的那次 click
+    freshId: null, openSwId: null, rowSw: null, rowDrag: null,
   };
   // 当前用哪套折叠状态：有搜索词用搜索那套
   const fpFolds = () => (fp.q[fp.tab].trim() ? fp.qfold : fp.fold);
@@ -5045,12 +5049,20 @@
     });
   }
 
-  // 和「已保存的那一份预设」比，开关有没有改
+    // 和「已保存的那一份预设」比：开关、顺序、复制新增或删除，只要有任意变化就算未保存
   function fpPresetDiff() {
     const pm = getPM(), saved = getSavedPresetCopy(getPresetName(), pm), order = getPresetOrder();
     if (!saved || !Array.isArray(order)) return null;
+    const changed = new Set();
     const was = new Map(saved.order.map((o) => [o.identifier, o.enabled !== false]));
-    return order.filter((o) => was.has(o.identifier) && was.get(o.identifier) !== (o.enabled !== false)).map((o) => o.identifier);
+    const curIds = new Set(order.map((o) => o?.identifier).filter(Boolean));
+    order.forEach((o, i) => {
+      if (!o?.identifier) return;
+      if (!was.has(o.identifier) || was.get(o.identifier) !== (o.enabled !== false)) changed.add(o.identifier);
+      if (saved.order[i]?.identifier !== o.identifier) changed.add(o.identifier);
+    });
+    saved.order.forEach((o) => { if (o?.identifier && !curIds.has(o.identifier)) changed.add(o.identifier); });
+    return Array.from(changed);
   }
 
   const fpWorldType = (e) => (e.constant ? 'c' : (e.vectorized ? 'v' : 't'));
@@ -5104,13 +5116,110 @@
     if (state.preset.bulk) setTimeout(() => injectCheckboxes('preset'), 60);
   }
 
-  function fpUndoPreset() {
+    function fpUndoPreset() {
     const pm = getPM(), saved = getSavedPresetCopy(getPresetName(), pm), order = getPresetOrder();
-    if (!saved || !Array.isArray(order)) return;
-    const was = new Map(saved.order.map((o) => [o.identifier, o.enabled !== false]));
-    order.forEach((o) => { if (was.has(o.identifier)) o.enabled = was.get(o.identifier); });
+    const prompts = pm?.serviceSettings?.prompts;
+    if (!saved || !Array.isArray(order) || !Array.isArray(prompts)) return;
+    prompts.splice(0, prompts.length, ...structuredClone(saved.prompts));
+    order.splice(0, order.length, ...structuredClone(saved.order));
+    const ext = openaiMod?.oai_settings?.extensions;
+    if (ext?.baibaiToolkit && saved.groups) ext.baibaiToolkit.presetPromptGroups = structuredClone(saved.groups);
     pm.render?.(false); pm.saveServiceSettings?.();
-    notify('info', '已撤销，开关回到上次保存预设时的样子');
+    if (state.preset.bulk) setTimeout(() => injectCheckboxes('preset'), 60);
+    notify('info', '已撤销，恢复到上次保存预设时的样子');
+  }
+
+  function fpSwapPresetOrder(idA, idB) {
+    const order = getPresetOrder();
+    if (!Array.isArray(order)) return false;
+    const ia = order.findIndex((x) => x?.identifier === idA);
+    const ib = order.findIndex((x) => x?.identifier === idB);
+    if (ia < 0 || ib < 0 || ia === ib) return false;
+    [order[ia], order[ib]] = [order[ib], order[ia]];
+    return true;
+  }
+
+  function fpDupPreset(id) {
+    const pm = getPM(), order = getPresetOrder(), prompts = pm?.serviceSettings?.prompts;
+    if (!pm || !Array.isArray(order) || !Array.isArray(prompts)) return;
+    const pi = prompts.findIndex((x) => x?.identifier === id);
+    const oi = order.findIndex((x) => x?.identifier === id);
+    const origP = prompts[pi];
+    if (!origP || origP.marker || oi < 0) return;
+    const used = new Set(prompts.map((p) => p?.identifier));
+    let newId = crypto?.randomUUID ? crypto.randomUUID() : `dup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    while (used.has(newId)) newId = `${newId}_${Math.random().toString(36).slice(2, 5)}`;
+    const copyP = structuredClone(origP);
+    copyP.identifier = newId;
+    copyP.name = `${String(origP.name ?? '').trim() || id} (副本)`;
+    prompts.splice(pi + 1, 0, copyP);
+    const copyO = { ...structuredClone(order[oi]), identifier: newId, enabled: order[oi].enabled !== false };
+    order.splice(oi + 1, 0, copyO);
+    const groups = openaiMod?.oai_settings?.extensions?.baibaiToolkit?.presetPromptGroups;
+    const gid = groups?.prompts?.[id]?.groupId;
+    if (gid && groups?.prompts) groups.prompts[newId] = { groupId: gid };
+    fp.freshId = newId;
+    pm.render?.(false); pm.saveServiceSettings?.();
+    if (state.preset.bulk) setTimeout(() => injectCheckboxes('preset'), 60);
+    fpRender();
+    notify('success', '已复制为副本');
+  }
+
+  function fpDelPreset(id) {
+    const pm = getPM(), order = getPresetOrder(), prompts = pm?.serviceSettings?.prompts;
+    if (!pm || !Array.isArray(order) || !Array.isArray(prompts)) return;
+    const pi = prompts.findIndex((x) => x?.identifier === id);
+    const origP = prompts[pi];
+    if (!origP || origP.marker) return;
+    const oi = order.findIndex((x) => x?.identifier === id);
+    if (oi >= 0) order.splice(oi, 1);
+    if (pi >= 0) prompts.splice(pi, 1);
+    const groups = openaiMod?.oai_settings?.extensions?.baibaiToolkit?.presetPromptGroups;
+    if (groups?.prompts && hasOwn(groups.prompts, id)) delete groups.prompts[id];
+    pm.render?.(false); pm.saveServiceSettings?.();
+    if (state.preset.bulk) setTimeout(() => injectCheckboxes('preset'), 60);
+    fpRender();
+    notify('info', '已删除条目（保存前点「撤销改动」可找回）');
+  }
+
+  async function fpDupWorld(id) {
+    const book = fp.world?.book, { load: loadWI, save: saveWI } = wiApi();
+    if (!book || !loadWI || !saveWI) return notify('error', '无法访问世界书接口');
+    const data = await loadWI(book);
+    const orig = data?.entries?.[id];
+    if (!orig) return;
+    const maxUid = Object.keys(data.entries).reduce((m, k) => Math.max(m, Number(k) || 0), -1);
+    const newUid = maxUid + 1;
+    const copy = structuredClone(orig);
+    copy.uid = newUid;
+    const base = String(orig.comment || '').trim() || (Array.isArray(orig.key) ? orig.key.join(', ') : '') || `#${id}`;
+    copy.comment = `${base} (副本)`;
+    const sorted = Object.entries(data.entries)
+      .map(([k, e]) => ({ k, e, ord: Number(e.displayIndex ?? e.order ?? k) }))
+      .sort((a, b) => a.ord - b.ord);
+    const idx = sorted.findIndex((x) => String(x.k) === String(id));
+    sorted.splice(idx >= 0 ? idx + 1 : sorted.length, 0, { k: String(newUid), e: copy });
+    sorted.forEach((x, i) => { x.e.displayIndex = i; });
+    data.entries[newUid] = copy;
+    await saveWI(book, data, true);
+    if (getWorldName() === book) reloadWorldUI();
+    fp.freshId = String(newUid);
+    await fpLoadWorld(book);
+    fpRender();
+    notify('success', '已复制为副本');
+  }
+
+  async function fpDelWorld(id) {
+    const book = fp.world?.book, { load: loadWI, save: saveWI } = wiApi();
+    if (!book || !loadWI || !saveWI) return notify('error', '无法访问世界书接口');
+    const data = await loadWI(book);
+    if (!data?.entries?.[id]) return;
+    delete data.entries[id];
+    await saveWI(book, data, true);
+    if (getWorldName() === book) reloadWorldUI();
+    await fpLoadWorld(book);
+    fpRender();
+    notify('info', '已删除条目');
   }
 
   async function fpToggleWorld(id, on) {
@@ -5335,7 +5444,8 @@
       const sp = win.querySelector('.fp-srch-pill.is-open');
       if (sp && !e.target.closest('.fp-srch-pill') && !fp.q[fp.tab].trim()) fpSrchOpen(false);
       // 刚在胶囊条 / 抽屉把手上滑过：松手后紧跟的那次 click 不算
-      if (performance.now() < fp.swallow && e.target.closest('.fp-bar, .fp-drawer-handle')) return;
+            if (performance.now() < fp.swallow && e.target.closest('.fp-bar, .fp-drawer-handle, .st-bs-fp-ent')) return;
+      if (fp.openSwId && !e.target.closest('.fp-ent-acts')) { fpCloseSwipe(); return; }
       // 书单弹层开着：点它以外的地方只是把它关掉，这一下不做别的（免得误点到条目开关）
       if (fp.dd && win.querySelector('.fp-bar > .st-bs-fp-ddp') && !e.target.closest('.st-bs-fp-ddp, [data-fp="dd"]')) {
         fp.dd = false; fp.ddq = '';
@@ -5375,7 +5485,9 @@
       fpBodyClick(b);
     });
     fpPullBind(win);
+    fpRowGestureBind(win);
     const body = win.querySelector('.st-bs-fp-body');
+    body.addEventListener('scroll', () => fpCloseSwipe(), true);
     // 中文输入法组词期间（拼音还没上屏）不过滤、不重画，免得输入框被换掉打断组词；上屏后再按最终的字过滤
     body.addEventListener('compositionstart', (e) => { if (fpIsSearch(e.target)) fp.ime = true; });
     body.addEventListener('compositionend', (e) => { if (!fpIsSearch(e.target)) return; fp.ime = false; fpSearchInput(e.target); });
@@ -5677,6 +5789,122 @@
     win.addEventListener('pointercancel', finish);
   }
 
+  function fpCloseSwipe(exceptId) {
+    if (!fp.openSwId || fp.openSwId === exceptId) return;
+    const prev = Array.from(document.querySelectorAll('#st-bs-fp .st-bs-fp-ent')).find((x) => x.dataset.id === fp.openSwId);
+    if (prev) { prev.classList.add('sw-snap'); prev.classList.remove('sw-open'); prev.style.setProperty('--sx', '0'); }
+    fp.openSwId = null;
+  }
+
+  // 条目手势：1. 预设页按住左侧「≡」仅组内上下拖拽排序；2. 预设/世界书条目左滑露出复制与删除
+  function fpRowGestureBind(win) {
+    win.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      if (fp.view !== 'list') return;
+
+      const hd = e.target.closest?.('.fp-drag-hd');
+      if (hd && fp.tab === 'preset' && !win.classList.contains('no-sort')) {
+        e.preventDefault();
+        fpCloseSwipe();
+        const rowEl = hd.closest('.st-bs-fp-ent'), gl = rowEl?.closest('.st-bs-fp-gl');
+        if (!rowEl || !gl) return;
+        try { hd.setPointerCapture(e.pointerId); } catch (_) { /* 无所谓 */ }
+        rowEl.classList.add('is-dragging');
+        fp.rowDrag = { id: e.pointerId, hd, rowEl, gl, entryId: rowEl.dataset.id, originY: e.clientY, moved: false };
+        return;
+      }
+
+      const ent = e.target.closest?.('.st-bs-fp-ent');
+      if (ent && ent.dataset.canAct === '1' && !e.target.closest('.fp-ent-acts')) {
+        const wasOpen = fp.openSwId === ent.dataset.id;
+        if (!wasOpen) fpCloseSwipe();
+        fp.rowSw = { id: e.pointerId, ent, sx: e.clientX, sy: e.clientY, lx: e.clientX, lt: performance.now(), vx: 0, axis: null, sp: wasOpen ? 1 : 0 };
+      }
+    });
+
+    win.addEventListener('pointermove', (e) => {
+      if (fp.rowDrag && e.pointerId === fp.rowDrag.id) {
+        const d = fp.rowDrag, glRect = d.gl.getBoundingClientRect();
+        let dy = e.clientY - d.originY;
+        const rowRect = d.rowEl.getBoundingClientRect();
+        const naturalTop = rowRect.top - (parseFloat(d.rowEl.dataset.ty) || 0);
+        const minDy = glRect.top - naturalTop;
+        const maxDy = glRect.bottom - (naturalTop + rowRect.height);
+        dy = Math.max(minDy, Math.min(maxDy, dy));
+        d.rowEl.dataset.ty = dy;
+        d.rowEl.style.transform = `translateY(${dy}px)`;
+
+        const midY = naturalTop + dy + rowRect.height / 2;
+        const prev = d.rowEl.previousElementSibling;
+        const next = d.rowEl.nextElementSibling;
+        if (prev && midY < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+          const h = prev.offsetHeight;
+          d.gl.insertBefore(d.rowEl, prev);
+          fpSwapPresetOrder(d.entryId, prev.dataset.id);
+          d.originY -= h; d.moved = true;
+          const ndy = e.clientY - d.originY;
+          d.rowEl.dataset.ty = ndy; d.rowEl.style.transform = `translateY(${ndy}px)`;
+        } else if (next && midY > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+          const h = next.offsetHeight;
+          d.gl.insertBefore(next, d.rowEl);
+          fpSwapPresetOrder(d.entryId, next.dataset.id);
+          d.originY += h; d.moved = true;
+          const ndy = e.clientY - d.originY;
+          d.rowEl.dataset.ty = ndy; d.rowEl.style.transform = `translateY(${ndy}px)`;
+        }
+        return;
+      }
+
+      if (fp.rowSw && e.pointerId === fp.rowSw.id) {
+        const s = fp.rowSw, dx = e.clientX - s.sx, dy = e.clientY - s.sy;
+        if (!s.axis) {
+          if (Math.hypot(dx, dy) < 8) return;
+          s.axis = Math.abs(dx) >= Math.abs(dy) * 1.15 ? 'x' : 'y';
+          if (s.axis === 'x') {
+            try { s.ent.setPointerCapture(e.pointerId); } catch (_) { /* 无所谓 */ }
+            s.ent.classList.remove('sw-snap');
+          }
+        }
+        if (s.axis === 'x') {
+          const now = performance.now();
+          s.vx = (e.clientX - s.lx) / Math.max(1, now - s.lt); s.lx = e.clientX; s.lt = now;
+          let p = s.sp + (-dx / 78);
+          if (p > 1) p = 1 + (p - 1) * 0.18;
+          if (p < 0) p = 0;
+          s.ent.style.setProperty('--sx', p.toFixed(3));
+        }
+      }
+    });
+
+    const endRow = (e) => {
+      if (fp.rowDrag && e.pointerId === fp.rowDrag.id) {
+        const d = fp.rowDrag; fp.rowDrag = null;
+        d.rowEl.classList.remove('is-dragging');
+        d.rowEl.style.transform = ''; delete d.rowEl.dataset.ty;
+        fp.swallow = performance.now() + 260;
+        if (d.moved) {
+          const pm = getPM();
+          pm?.render?.(false); pm?.saveServiceSettings?.();
+          fpRender();
+          notify('success', '已调整组内顺序');
+        }
+        return;
+      }
+      if (fp.rowSw && e.pointerId === fp.rowSw.id) {
+        const s = fp.rowSw; fp.rowSw = null;
+        if (s.axis !== 'x') return;
+        fp.swallow = performance.now() + 300;
+        const cur = parseFloat(s.ent.style.getPropertyValue('--sx')) || 0;
+        const open = s.vx < -0.28 ? true : (s.vx > 0.28 ? false : (s.sp ? cur > 0.65 : cur > 0.35));
+        s.ent.classList.add('sw-snap');
+        s.ent.classList.toggle('sw-open', open);
+        s.ent.style.setProperty('--sx', open ? '1' : '0');
+        fp.openSwId = open ? s.ent.dataset.id : null;
+      }
+    };
+    win.addEventListener('pointerup', endRow);
+    win.addEventListener('pointercancel', endRow);
+  }
   const fpCurEntry = () => (fp.tab === 'preset' ? fpPresetEntries() : (fp.world?.entries || [])).find((x) => x.id === fp.pv);
 
   async function fpSchemeNew() {
@@ -5718,6 +5946,8 @@
 
   async function fpBodyClick(b) {
     const list = fpListEl();
+    if (b.dataset.dup) { fpCloseSwipe(); return fp.tab === 'preset' ? fpDupPreset(b.dataset.dup) : fpDupWorld(b.dataset.dup); }
+    if (b.dataset.del) { fpCloseSwipe(); return fp.tab === 'preset' ? fpDelPreset(b.dataset.del) : fpDelWorld(b.dataset.del); }
     if (b.dataset.sw) {
       if (b.disabled) return;
       const id = b.dataset.sw, on = b.getAttribute('aria-checked') !== 'true';
@@ -5839,12 +6069,22 @@
     }
   }
 
-  const fpEntryRow = (e) => `
-    <div class="st-bs-fp-ent${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}"${e.rec ? ' title="记录表里存着这条"' : ''}>
-      <button type="button" class="st-bs-fp-eb" data-pv="${escapeHtml(e.id)}">${e.type ? `<span class="st-bs-fp-dot t-${e.type}" aria-hidden="true"></span>` : ''}
-        <span class="st-bs-fp-et"><span class="st-bs-fp-en">${markHtml(e.name, fp.q[fp.tab].trim())}</span><span class="st-bs-fp-es">${previewHtml(e.content, fp.q[fp.tab].trim())}</span></span></button>
-      <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${escapeHtml(e.id)}"${e.locked ? ' disabled title="酒馆不允许关这个条目"' : ''}><i></i></button>
+    const fpEntryRow = (e) => {
+    const isP = fp.tab === 'preset', canAct = !(isP && e.marker), isFresh = e.id === fp.freshId;
+    const q = fp.q[fp.tab].trim(), eid = escapeHtml(e.id);
+    return `<div class="st-bs-fp-ent sw-snap${e.on ? '' : ' off'}${e.rec ? ' rec' : ''}${isFresh ? ' is-fresh' : ''}" data-id="${eid}" data-can-act="${canAct ? 1 : 0}" style="--sx:0"${e.rec ? ' title="记录表里存着这条"' : ''}>
+      ${canAct ? `<div class="fp-ent-acts">
+        <button type="button" class="fp-ent-act is-dup" data-dup="${eid}" aria-label="复制" title="复制">${FP_ICON.dup}</button>
+        <button type="button" class="fp-ent-act is-del" data-del="${eid}" aria-label="删除" title="删除">${FP_ICON.del}</button>
+      </div>` : ''}
+      <div class="fp-ent-face">
+        ${isP ? `<span class="fp-drag-hd" data-drag="${eid}" aria-label="拖动排序" title="按住上下拖动">${FP_ICON.grip}</span>` : ''}
+        <button type="button" class="st-bs-fp-eb" data-pv="${eid}">${e.type ? `<span class="st-bs-fp-dot t-${e.type}" aria-hidden="true"></span>` : ''}
+          <span class="st-bs-fp-et"><span class="st-bs-fp-en-row"><span class="st-bs-fp-en">${markHtml(e.name, q)}</span>${isP && e.marker ? '<span class="st-bs-fp-tag">系统</span>' : ''}</span><span class="st-bs-fp-es">${previewHtml(e.content, q)}</span></span></button>
+        <button type="button" class="st-bs-fp-sw" role="switch" aria-checked="${e.on}" aria-label="开关：${escapeHtml(e.name)}" data-sw="${eid}"${e.locked ? ' disabled title="酒馆不允许关这个条目"' : ''}><i></i></button>
+      </div>
     </div>`;
+  };
 
   // 方案状态：hit = 和现在开关一致的方案；cur =「当前方案」（一致的那个，都不一致就是上次用的那个）
   function fpSchemeState(mode, target, entries) {
@@ -5999,7 +6239,7 @@
       const shown = b.items.filter(fpPass);
       if (!shown.length) return;
       any = true;
-      if (!hasGroups) { list += `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div>`; return; }
+      if (!hasGroups) { list += `<div class="st-bs-fp-grp"><div class="st-bs-fp-gl">${shown.map(fpEntryRow).join('')}</div></div>`; return; }
       const key = b.gid || b.key;
       // 这次打开面板后第一次见到的分组：先折起来
       const seen = `${pname}|${key}`;
@@ -6068,7 +6308,7 @@
     top += fpSchemeBlock('world', fp.book, entries);
     const shown = entries.filter(fpPass);
     const list = shown.length
-      ? `<div class="st-bs-fp-grp">${shown.map(fpEntryRow).join('')}</div><div class="st-bs-fp-legend"><span><i class="st-bs-fp-dot t-c"></i>常驻</span><span><i class="st-bs-fp-dot t-t"></i>触发</span><span><i class="st-bs-fp-dot t-v"></i>向量化</span></div>`
+      ? `<div class="st-bs-fp-grp"><div class="st-bs-fp-gl">${shown.map(fpEntryRow).join('')}</div></div><div class="st-bs-fp-legend"><span><i class="st-bs-fp-dot t-c"></i>常驻</span><span><i class="st-bs-fp-dot t-t"></i>触发</span><span><i class="st-bs-fp-dot t-v"></i>向量化</span></div>`
       : `<div class="st-bs-fp-empty">${entries.length ? '没有符合条件的条目' : '这本世界书是空的'}</div>`;
     const lights = ['g', 'c', 't'].filter((k) => u[k]);
     const ss = fpSchemeState('world', fp.book, entries);
@@ -6267,7 +6507,7 @@
   async function fpRenderPart(kind) {
     const win = document.getElementById('st-bs-fp');
     if (!win || !win.classList.contains('open')) return;
-    if (fp.view === 'preview' || fp.drawerDrag?.moved || fp.g?.axis === 'x') return fpRender();
+    if (fp.view === 'preview' || fp.drawerDrag?.moved || fp.g?.axis === 'x' || fp.rowDrag || fp.rowSw?.axis === 'x') return fpRender();
     const seq = ++fp.renderSeq;
     const html = fp.tab === 'preset' ? fpPresetHtml() : await fpWorldHtml();
     if (seq !== fp.renderSeq) return;
@@ -6283,6 +6523,8 @@
         if (fa && fb) fa.replaceWith(fb);
         const sp = body.querySelector('.fp-srch-pill');
         sp?.classList.toggle('has-val', Boolean(fp.q[fp.tab].trim()));
+        win.classList.toggle('no-sort', !(fp.tab === 'preset' && !fp.q.preset.trim() && fp.f.preset === 'all'));
+     fp.openSwId = null;
       }
     } else if (kind === 'dd') {
       const [a, b] = pick('.fp-bar > .st-bs-fp-ddp > .st-bs-fp-ddl');
@@ -6304,13 +6546,14 @@
     const win = document.getElementById('st-bs-fp');
     if (!win || !win.classList.contains('open')) return;
     // 正在跟手拉抽屉：等松手再重画，免得拉到一半抽屉被换掉
-    if (fp.drawerDrag?.moved || fp.g?.axis === 'x') { clearTimeout(fp.renderWait); fp.renderWait = setTimeout(fpRender, 200); return; }
+    if (fp.drawerDrag?.moved || fp.g?.axis === 'x' || fp.rowDrag || fp.rowSw?.axis === 'x') { clearTimeout(fp.renderWait); fp.renderWait = setTimeout(fpRender, 200); return; }
     const seq = ++fp.renderSeq;
     const body = win.querySelector('.st-bs-fp-body');
     const pv = fp.view === 'preview';
     win.querySelector('[data-fp="back"]').hidden = !pv;
     win.querySelector('.st-bs-fp-title').textContent = pv ? '条目预览' : '开关方案';
     win.dataset.tab = fp.tab;
+    win.classList.toggle('no-sort', !(fp.tab === 'preset' && !fp.q.preset.trim() && fp.f.preset === 'all'));
     const mode = win.querySelector('.fp-mode');
     mode.hidden = pv;
     if (pv) fpModeOpen(false);
@@ -6349,6 +6592,8 @@
     body.innerHTML = html;
     const list = fpListEl();
     if (list) list.scrollTop = keep;
+    fp.openSwId = null;
+ if (fp.freshId) { setTimeout(() => { fp.freshId = null; }, 920); }
     fpDdMin();
     fpPopMax();
     fpActMeasure();
